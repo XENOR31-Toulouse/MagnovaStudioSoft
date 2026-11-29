@@ -1,7 +1,7 @@
 import { fail } from '@sveltejs/kit';
 import { all } from '#lib/server/db.ts';
 import { agent } from '#lib/server/bus.ts';
-import { OrderError, printNow, reprintSheet } from '#lib/server/orders.ts';
+import { OrderError, markSheetPrintedByHand, printNow, reprintSheet } from '#lib/server/orders.ts';
 import type { Sheet } from '#lib/types.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -17,6 +17,14 @@ export const load: PageServerLoad = ({ params }) => ({
 export const actions: Actions = {
 	printNow: async ({ params }) => {
 		await printNow(Number(params.id));
+	},
+	printed: async ({ request }) => {
+		try {
+			markSheetPrintedByHand(Number((await request.formData()).get('id')));
+		} catch (e) {
+			if (e instanceof OrderError) return fail(400, { error: e.message });
+			throw e;
+		}
 	},
 	reprint: async ({ request }) => {
 		try {

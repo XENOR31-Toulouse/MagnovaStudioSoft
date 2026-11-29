@@ -64,6 +64,12 @@
 		haptic();
 		return async ({ update }: { update: () => Promise<void> }) => update();
 	};
+	// Toutes les commandes de la planche passent « à remettre » : on le dit avant.
+	function confirmSheet(e: MouseEvent, sheetId: number) {
+		const others = data.orders.filter((x) => x.ready_sheet === sheetId).length;
+		if (others > 1 && !confirm(`La planche n° ${sheetId} contient ${others} commandes : elles passeront toutes « à remettre ». Continuer ?`))
+			e.preventDefault();
+	}
 	function confirmCancel(e: MouseEvent, n: number) {
 		if (!confirm(`Annuler la commande n° ${formatNumber(n)} ?`)) e.preventDefault();
 	}
@@ -114,7 +120,7 @@
 		</button>
 		{#if col === 'print'}
 			<p class="state">
-				{o.sheet_status === 'filling' ? `Planche n° ${o.sheet_id} · en remplissage` : `Planche n° ${o.sheet_id} · à l’imprimante`}
+				{o.ready_sheet ? `Planche n° ${o.ready_sheet} · à l’imprimante` : `Planche n° ${o.sheet_id} · en remplissage`}
 				{#if o.payment_method}· {PAYMENT_LABEL[o.payment_method]}{/if}
 			</p>
 		{/if}
@@ -126,10 +132,19 @@
 				{/each}
 			{:else if col === 'ready'}
 				<button class="primary" formaction="?/deliver">Remis au client</button>
-			{:else}
-				<button formaction="?/deliver" class="quiet">Remettre quand même</button>
+			{:else if o.ready_sheet}
+				<!-- La planche est sortie mais l'agent n'a rien confirmé (ou impression à la main). -->
+				<button class="primary" formaction="?/sheetPrinted" name="sheet" value={o.ready_sheet} onclick={(e) => confirmSheet(e, o.ready_sheet!)}>
+					✓ Planche n° {o.ready_sheet} imprimée
+				</button>
 			{/if}
 		</form>
+		{#if col === 'print'}
+			<form method="POST" action="?/deliver" use:enhance={submitFx}>
+				<input type="hidden" name="id" value={o.id} />
+				<button class="cancel quiet">Remettre au client sans attendre</button>
+			</form>
+		{/if}
 		{#if o.status === 'pending' || (o.status === 'paid' && o.sheet_status === 'filling')}
 			<form method="POST" action="?/cancel" use:enhance={submitFx}>
 				<input type="hidden" name="id" value={o.id} />
@@ -369,6 +384,9 @@
 		color: var(--danger);
 		font-size: 0.78rem;
 		font-weight: 500;
+	}
+.cancel.quiet {
+		color: var(--muted);
 	}
 	.sheet small {
 		color: var(--muted);

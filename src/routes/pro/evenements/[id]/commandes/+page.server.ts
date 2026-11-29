@@ -1,7 +1,7 @@
 import { fail } from '@sveltejs/kit';
 import { sheetLayout } from '#lib/layout.ts';
 import { all } from '#lib/server/db.ts';
-import { cancelOrder, deliverOrder, OrderError, payOrder } from '#lib/server/orders.ts';
+import { cancelOrder, deliverOrder, markSheetPrintedByHand, OrderError, payOrder } from '#lib/server/orders.ts';
 import { signedMediaUrl } from '#lib/server/security.ts';
 import { getSettings } from '#lib/server/settings.ts';
 import { liveStats } from '#lib/server/stats.ts';
@@ -11,11 +11,12 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = ({ params, depends }) => {
 	depends('app:orders');
 	const id = Number(params.id);
-	const orders = all<Order & { sheet_id: number | null; sheet_status: string | null; printed_at: number | null }>(
+	const orders = all<Order & { sheet_id: number | null; sheet_status: string | null; printed_at: number | null; ready_sheet: number | null }>(
 		`SELECT o.*,
 		   (SELECT MAX(ss.sheet_id) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id WHERE oi.order_id = o.id) AS sheet_id,
 		   (SELECT s.status FROM sheets s WHERE s.id = (SELECT MAX(ss.sheet_id) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id WHERE oi.order_id = o.id)) AS sheet_status,
-		   (SELECT MAX(s.printed_at) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id JOIN sheets s ON s.id = ss.sheet_id WHERE oi.order_id = o.id) AS printed_at
+		   (SELECT MAX(s.printed_at) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id JOIN sheets s ON s.id = ss.sheet_id WHERE oi.order_id = o.id) AS printed_at,
+		   (SELECT MIN(s.id) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id JOIN sheets s ON s.id = ss.sheet_id WHERE oi.order_id = o.id AND s.status = 'ready') AS ready_sheet
 		 FROM orders o WHERE o.event_id = ? ORDER BY o.number`,
 		id
 	);
@@ -88,5 +89,6 @@ export const actions: Actions = {
 			return payOrder(id, method);
 		}),
 	deliver: ({ request }) => act(request, (id) => deliverOrder(id)),
+	sheetPrinted: ({ request }) => act(request, (_order, f) => markSheetPrintedByHand(Number(f.get('sheet')))),
 	cancel: ({ request }) => act(request, (id) => cancelOrder(id))
 };

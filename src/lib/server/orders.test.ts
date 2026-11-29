@@ -98,4 +98,18 @@ describe('commande → paiement → planche', () => {
 		await orders.tick(Date.now() + 11 * 60000);
 		expect(sheet().status).toBe('ready');
 	});
+
+	it('permet de marquer une planche imprimée à la main, une seule fois', async () => {
+		const ev = getEvent(eventId)!;
+		const o = orders.createOrder(ev, { firstName: 'Max', items: [{ upload: await fakeUpload(), productId, copies: 1 }] });
+		await orders.payOrder(o.id, 'cash');
+		await orders.printNow(eventId);
+		const sheet = get<{ id: number }>(
+			'SELECT ss.sheet_id AS id FROM sheet_slots ss JOIN order_items oi ON oi.id = ss.order_item_id WHERE oi.order_id = ?',
+			o.id
+		)!;
+		orders.markSheetPrintedByHand(sheet.id);
+		expect(get<{ status: string }>('SELECT status FROM orders WHERE id = ?', o.id)!.status).toBe('printed');
+		expect(() => orders.markSheetPrintedByHand(sheet.id)).toThrow(/n’attend pas/);
+	});
 });

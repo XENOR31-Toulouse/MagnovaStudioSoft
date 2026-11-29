@@ -259,6 +259,14 @@ export function markSheetPrinted(sheetId: number, requestedAt: number) {
 	return true;
 }
 
+/** À la main, depuis l'espace pro : impression sans agent (PDF imprimé soi-même) ou agent en panne. */
+export function markSheetPrintedByHand(sheetId: number) {
+	const s = get<Sheet>('SELECT * FROM sheets WHERE id = ?', sheetId);
+	if (!s || s.status !== 'ready' || s.print_requested_at === null)
+		throw new OrderError('Cette planche n’attend pas l’imprimante.');
+	markSheetPrinted(sheetId, s.print_requested_at);
+}
+
 /**
  * Tâche de fond (toutes les 20 s) : mode « délai maximum », PDF manquants,
  * et suppression des photos N jours après la fin de l'événement (RGPD).

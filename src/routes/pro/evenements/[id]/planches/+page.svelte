@@ -58,6 +58,12 @@
 						<td>
 							<div class="row" style="justify-content: flex-end">
 								{#if s.pdf_path}<a class="btn" href="/pro/planches/{s.id}" target="_blank">PDF</a>{/if}
+								{#if s.status === 'ready'}
+									<form method="POST" action="?/printed" use:enhance>
+										<input type="hidden" name="id" value={s.id} />
+										<button class="primary" title="Sans agent d’impression, ou si l’agent n’a rien confirmé">✓ Marquer imprimée</button>
+									</form>
+								{/if}
 								{#if s.status !== 'filling'}
 									<form method="POST" action="?/reprint" use:enhance>
 										<input type="hidden" name="id" value={s.id} />
