@@ -170,14 +170,33 @@ function migrate(d: DatabaseSync) {
 	}
 }
 
-/** Un format d'exemple au premier lancement (dimensions à remplacer par les vraies). */
+/**
+ * Les formats de l'atelier (magnovastudio.fr), créés au premier lancement.
+ * Fond perdu (2 mm) et prix sont provisoires : à ajuster dans Produits selon chaque presse.
+ */
+export const DEFAULT_FORMATS: {
+	name: string;
+	w: number;
+	h: number;
+	shape: 'square' | 'rect' | 'round' | 'heart';
+	packs: [quantity: number, cents: number][];
+}[] = [
+	{ name: 'Magnet carré 50 × 50', w: 50, h: 50, shape: 'square', packs: [[1, 300], [2, 500], [5, 1100]] },
+	{ name: 'Magnet rectangle 78 × 53', w: 78, h: 53, shape: 'rect', packs: [[1, 400], [2, 700]] },
+	{ name: 'Magnet cœur 57 × 53', w: 57, h: 53, shape: 'heart', packs: [[1, 400], [2, 700]] },
+	{ name: 'Magnet rond 25 mm', w: 25, h: 25, shape: 'round', packs: [[1, 200], [3, 500]] },
+	{ name: 'Magnet rond 32 mm', w: 32, h: 32, shape: 'round', packs: [[1, 250], [2, 400]] },
+	{ name: 'Magnet rond 45 mm', w: 45, h: 45, shape: 'round', packs: [[1, 300], [2, 500]] },
+	{ name: 'Magnet rond 58 mm', w: 58, h: 58, shape: 'round', packs: [[1, 350], [2, 600]] }
+];
+
 function seed(d: DatabaseSync) {
 	const n = d.prepare('SELECT COUNT(*) AS n FROM products').get() as { n: number };
 	if (n.n > 0) return;
-	const p = d
-		.prepare("INSERT INTO products (name, width_mm, height_mm, bleed_mm, shape) VALUES (?, 50, 50, 2, 'square')")
-		.run('Magnet carré 50 × 50');
-	const add = d.prepare('INSERT INTO product_packs (product_id, quantity, price_cents) VALUES (?, ?, ?)');
-	add.run(p.lastInsertRowid, 1, 300);
-	add.run(p.lastInsertRowid, 2, 500);
+	const addProduct = d.prepare('INSERT INTO products (name, width_mm, height_mm, bleed_mm, shape) VALUES (?, ?, ?, 2, ?)');
+	const addPack = d.prepare('INSERT INTO product_packs (product_id, quantity, price_cents) VALUES (?, ?, ?)');
+	for (const f of DEFAULT_FORMATS) {
+		const id = addProduct.run(f.name, f.w, f.h, f.shape).lastInsertRowid;
+		for (const [q, c] of f.packs) addPack.run(id, q, c);
+	}
 }
