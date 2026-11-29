@@ -1,9 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
 import QRCode from 'qrcode';
-import { A4, sheetLayout, type Format } from '#lib/layout.ts';
+import { A4 } from '#lib/layout.ts';
 import { euros } from '#lib/pricing.ts';
-import type { OfferProduct } from '#lib/types.ts';
+import type { OfferProduct, Shape } from '#lib/types.ts';
 import { formatNumber } from '#lib/types.ts';
 import type { Settings } from './settings';
 
@@ -41,17 +41,24 @@ function mmPage(page: PDFPage, heightMm: number) {
 	};
 }
 
-export type SheetSlot = { position: number; image: string; orderNumber: number };
+/** Une case placée sur la planche (mm depuis le haut-gauche), fond perdu compris. */
+export type SheetCell = {
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+	bleed_mm: number;
+	shape: Shape;
+	image: string;
+	orderNumber: number;
+};
 
-/** Planche A4 à 300 dpi, en taille réelle : chaque case contient l'image avec son fond perdu. */
-export async function sheetPdf(opts: {
-	title: string;
-	format: Format;
-	settings: Settings;
-	slots: SheetSlot[];
-}) {
-	const { format, settings } = opts;
-	const L = sheetLayout(format, settings);
+/**
+ * Planche A4 à 300 dpi, en taille réelle, formats mélangés : chaque case contient l'image avec son fond perdu.
+ * Traits de coupe aux coins des carrés et rectangles (les ronds et cœurs sont découpés à l'emporte-pièce).
+ */
+export async function sheetPdf(opts: { title: string; settings: Settings; cells: SheetCell[] }) {
+	const { settings } = opts;
 	const doc = await PDFDocument.create();
 	doc.setTitle(opts.title);
 	const page = doc.addPage([A4.w * PT, A4.h * PT]);
@@ -59,52 +66,41 @@ export async function sheetPdf(opts: {
 	const p = mmPage(page, A4.h);
 
 	const images = new Map<string, PDFImage>();
-	for (const s of opts.slots) {
-		let img = images.get(s.image);
+	const markGap = 0.4; // mm entre la case et le trait
+	const markLen = Math.max(0, Math.min(2, settings.spacing_mm / 2 - markGap - 0.1));
+
+	for (const c of opts.cells) {
+		let img = images.get(c.image);
 		if (!img) {
-			img = await doc.embedJpg(await readFile(s.image));
-			images.set(s.image, img);
+			img = await doc.embedJpg(await readFile(c.image));
+			images.set(c.image, img);
 		}
-		const c = L.cell(s.position);
-		p.image(img, c.x, c.y, L.cellW, L.cellH);
+		p.image(img, c.x, c.y, c.w, c.h);
+
 		// Numéro de commande en petit sous la case, pour trier les magnets après découpe.
 		if (settings.spacing_mm >= 1.5) {
 			const size = Math.min(5, settings.spacing_mm * PT * 0.6);
-			const label = `#${formatNumber(s.orderNumber)}`;
-			// Centré sous la case : loin des traits de coupe alignés sur les bords.
-			const x = c.x + L.cellW / 2 - font.widthOfTextAtSize(label, size) / PT / 2;
-			p.text(label, x, c.y + L.cellH + size / PT + 0.3, size, font, GREY);
+			const label = `#${formatNumber(c.orderNumber)}`;
+			const x = c.x + c.w / 2 - font.widthOfTextAtSize(label, size) / PT / 2;
+			p.text(label, x, c.y + c.h + size / PT + 0.3, size, font, GREY);
+		}
+
+		if (settings.crop_marks && markLen > 0.3 && (c.shape === 'square' || c.shape === 'rect')) {
+			const b = c.bleed_mm;
+			const [l, r, t, bt] = [c.x + b, c.x + c.w - b, c.y + b, c.y + c.h - b]; // ligne de coupe
+			for (const y of [t, bt]) {
+				p.line(c.x - markGap - markLen, y, c.x - markGap, y);
+				p.line(c.x + c.w + markGap, y, c.x + c.w + markGap + markLen, y);
+			}
+			for (const x of [l, r]) {
+				p.line(x, c.y - markGap - markLen, x, c.y - markGap);
+				p.line(x, c.y + c.h + markGap, x, c.y + c.h + markGap + markLen);
+			}
 		}
 	}
 
-	if (settings.crop_marks && L.capacity > 0) {
-		const b = format.bleed_mm;
-		const gap = 1; // mm entre la grille et le trait
-		const xs = Array.from({ length: L.cols }, (_, c) => {
-			const x = L.cell(c).x + b;
-			return [x, x + format.width_mm];
-		}).flat();
-		const ys = Array.from({ length: L.rows }, (_, r) => {
-			const y = L.cell(r * L.cols).y + b;
-			return [y, y + format.height_mm];
-		}).flat();
-		// En haut, on garde ~3,5 mm au bord de la page pour le titre (sinon il chevauche les traits).
-		const lenV = Math.min(4, L.y0 - gap - 3.5);
-		const lenH = Math.min(4, L.x0 - gap - 1);
-		if (lenV > 0.5)
-			for (const x of xs) {
-				p.line(x, L.y0 - gap - lenV, x, L.y0 - gap);
-				p.line(x, L.y0 + L.gridH + gap, x, L.y0 + L.gridH + gap + lenV);
-			}
-		if (lenH > 0.5)
-			for (const y of ys) {
-				p.line(L.x0 - gap - lenH, y, L.x0 - gap, y);
-				p.line(L.x0 + L.gridW + gap, y, L.x0 + L.gridW + gap + lenH, y);
-			}
-	}
-
-	// Titre en tout petit au bord haut, au-dessus des traits de coupe (si la marge le permet).
-	if (L.y0 >= 3.2) p.text(opts.title, L.x0, 2.8, 5, font, GREY);
+	// Titre en tout petit au bord haut, au-dessus des cases (si la marge le permet).
+	if (settings.margin_mm >= 3.5) p.text(opts.title, settings.margin_mm, Math.min(2.8, settings.margin_mm - 1.8), 5, font, GREY);
 	return doc.save();
 }
 

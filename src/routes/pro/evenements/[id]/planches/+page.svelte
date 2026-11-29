@@ -41,15 +41,15 @@
 {#if data.sheets.length}
 	<div class="card" style="padding: 0; overflow-x: auto">
 		<table>
-			<thead><tr><th>Planche</th><th>Format</th><th>Remplissage</th><th>Statut</th><th></th></tr></thead>
+			<thead><tr><th>Planche</th><th>Contenu</th><th>Remplissage</th><th>Statut</th><th></th></tr></thead>
 			<tbody>
 				{#each data.sheets as s (s.id)}
 					<tr>
 						<td>n° {s.id}</td>
-						<td>{s.product}</td>
+						<td class="content">{s.summary || '—'}</td>
 						<td>
-							<div class="fill"><div style="width: {(s.used / s.capacity) * 100}%"></div></div>
-							<small>{s.used} / {s.capacity}</small>
+							<div class="fill"><div style="width: {Math.round(s.fill * 100)}%"></div></div>
+							<small>{s.used} magnet{s.used > 1 ? 's' : ''} · {Math.round(s.fill * 100)} %</small>
 						</td>
 						<td>
 							<span class="badge {s.status}">{STATUS[s.status]}</span>
@@ -92,6 +92,10 @@
 	}
 	.dot.on {
 		background: var(--ok);
+	}
+	.content {
+		font-size: 0.85rem;
+		max-width: 260px;
 	}
 	.fill {
 		height: 8px;

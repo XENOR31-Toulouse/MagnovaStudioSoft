@@ -3,16 +3,20 @@ import { all } from '#lib/server/db.ts';
 import { agent } from '#lib/server/bus.ts';
 import { OrderError, markSheetPrintedByHand, printNow, reprintSheet } from '#lib/server/orders.ts';
 import type { Sheet } from '#lib/types.ts';
+import { getSettings } from '#lib/server/settings.ts';
+import { sheetFill, sheetSlots, sheetSummary } from '#lib/server/sheets.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ params }) => ({
-	sheets: all<Sheet & { product: string; used: number }>(
-		`SELECT s.*, p.name AS product, (SELECT COUNT(*) FROM sheet_slots WHERE sheet_id = s.id) AS used
-		 FROM sheets s JOIN products p ON p.id = s.product_id WHERE s.event_id = ? ORDER BY s.id DESC`,
-		Number(params.id)
-	),
-	agentSeen: agent.lastSeen
-});
+export const load: PageServerLoad = ({ params }) => {
+	const settings = getSettings();
+	return {
+		sheets: all<Sheet>('SELECT * FROM sheets WHERE event_id = ? ORDER BY id DESC', Number(params.id)).map((s) => {
+			const slots = sheetSlots(s.id);
+			return { ...s, used: slots.length, fill: sheetFill(slots, settings), summary: sheetSummary(slots) };
+		}),
+		agentSeen: agent.lastSeen
+	};
+};
 
 export const actions: Actions = {
 	printNow: async ({ params }) => {

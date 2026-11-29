@@ -111,8 +111,8 @@
 						<strong>{step.label}</strong>
 						<span class="sub">{step.sub}</span>
 						{#if i === 2 && st === 'now' && data.sheet && data.sheet.status === 'filling'}
-							<span class="fill"><span style="width: {(data.sheet.used / data.sheet.capacity) * 100}%"></span></span>
-							<span class="sub">Planche en cours : {data.sheet.used} / {data.sheet.capacity} magnets</span>
+							<span class="fill"><span style="width: {Math.round(data.sheet.fill * 100)}%"></span></span>
+							<span class="sub">Planche en cours remplie à {Math.round(data.sheet.fill * 100)} % ({data.sheet.magnets} magnets)</span>
 						{/if}
 					</div>
 				</li>

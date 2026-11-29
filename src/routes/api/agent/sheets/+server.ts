@@ -7,8 +7,8 @@ import type { RequestHandler } from './$types';
 export const GET: RequestHandler = () => {
 	agent.lastSeen = Date.now();
 	const sheets = all<{ id: number; requestedAt: number; title: string }>(
-		`SELECT s.id, s.print_requested_at AS requestedAt, e.name || ' · ' || p.name AS title
-		 FROM sheets s JOIN events e ON e.id = s.event_id JOIN products p ON p.id = s.product_id
+		`SELECT s.id, s.print_requested_at AS requestedAt, e.name || ' · planche ' || s.id AS title
+		 FROM sheets s JOIN events e ON e.id = s.event_id
 		 WHERE s.status = 'ready' AND s.pdf_path IS NOT NULL
 		 ORDER BY s.print_requested_at, s.id`
 	);

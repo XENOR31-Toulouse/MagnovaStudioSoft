@@ -1,5 +1,7 @@
 import type { EventRow, Order } from '#lib/types.ts';
 import { all, get } from './db';
+import { getSettings } from './settings';
+import { sheetFill, sheetSlots } from './sheets';
 
 /**
  * Attente actuelle, du paiement à la sortie de l'imprimante : médiane des 10 dernières
@@ -25,8 +27,9 @@ export function waitEstimate(eventId: number, now = Date.now()): number | null {
 }
 
 export type SheetProgress = {
-	used: number;
-	capacity: number;
+	/** Remplissage de la planche (0..1), tous formats confondus. */
+	fill: number;
+	magnets: number;
 	status: 'filling' | 'ready' | 'printed';
 	/** Minutes avant le départ de la planche (mode « délai maximum »), sinon null. */
 	etaMin: number | null;
@@ -34,8 +37,8 @@ export type SheetProgress = {
 
 /** Où en est la dernière planche de la commande : ce que le client voit sur son ticket. */
 export function orderSheet(order: Order, event: EventRow, now = Date.now()): SheetProgress | null {
-	const s = get<{ status: SheetProgress['status']; capacity: number; first_paid_at: number | null; used: number }>(
-		`SELECT s.status, s.capacity, s.first_paid_at, (SELECT COUNT(*) FROM sheet_slots WHERE sheet_id = s.id) AS used
+	const s = get<{ id: number; status: SheetProgress['status']; first_paid_at: number | null }>(
+		`SELECT s.id, s.status, s.first_paid_at
 		 FROM sheets s
 		 WHERE s.id = (SELECT MAX(ss.sheet_id) FROM sheet_slots ss JOIN order_items oi ON oi.id = ss.order_item_id WHERE oi.order_id = ?)`,
 		order.id
@@ -45,5 +48,6 @@ export function orderSheet(order: Order, event: EventRow, now = Date.now()): She
 		s.status === 'filling' && event.print_mode === 'delay' && s.first_paid_at
 			? Math.max(1, Math.ceil((s.first_paid_at + event.print_delay_min * 60000 - now) / 60000))
 			: null;
-	return { used: s.used, capacity: s.capacity, status: s.status, etaMin };
+	const slots = sheetSlots(s.id);
+	return { fill: sheetFill(slots, getSettings()), magnets: slots.length, status: s.status, etaMin };
 }

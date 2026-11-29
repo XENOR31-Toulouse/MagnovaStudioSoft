@@ -1,5 +1,6 @@
 import { fail } from '@sveltejs/kit';
-import { sheetLayout } from '#lib/layout.ts';
+import { A4 } from '#lib/layout.ts';
+import { layoutSlots, sheetFill, sheetSlots, sheetSummary } from '#lib/server/sheets.ts';
 import { all } from '#lib/server/db.ts';
 import { cancelOrder, deliverOrder, markSheetPrintedByHand, OrderError, payOrder } from '#lib/server/orders.ts';
 import { signedMediaUrl } from '#lib/server/security.ts';
@@ -38,26 +39,29 @@ export const load: PageServerLoad = ({ params, depends }) => {
 
 	// Planches en cours de remplissage : l'aperçu montre ce qui va sortir.
 	const settings = getSettings();
-	const filling = all<{ id: number; capacity: number; first_paid_at: number | null; product: string; width_mm: number; height_mm: number; bleed_mm: number; print_mode: string; print_delay_min: number }>(
-		`SELECT s.id, s.capacity, s.first_paid_at, p.name AS product, p.width_mm, p.height_mm, p.bleed_mm, e.print_mode, e.print_delay_min
-		 FROM sheets s JOIN products p ON p.id = s.product_id JOIN events e ON e.id = s.event_id
+	const filling = all<{ id: number; first_paid_at: number | null; print_mode: string; print_delay_min: number }>(
+		`SELECT s.id, s.first_paid_at, e.print_mode, e.print_delay_min
+		 FROM sheets s JOIN events e ON e.id = s.event_id
 		 WHERE s.event_id = ? AND s.status = 'filling' AND EXISTS (SELECT 1 FROM sheet_slots WHERE sheet_id = s.id)
 		 ORDER BY s.id`,
 		id
 	).map((s) => {
-		const L = sheetLayout(s, settings);
-		const slots = all<{ position: number; image: string }>(
-			`SELECT ss.position, oi.image FROM sheet_slots ss JOIN order_items oi ON oi.id = ss.order_item_id WHERE ss.sheet_id = ?`,
-			s.id
-		);
+		const slots = sheetSlots(s.id);
+		// Mini A4 : chaque magnet à sa vraie place, en % de la page (formats mélangés).
+		const cells = (layoutSlots(slots, settings) ?? []).map((c) => ({
+			left: (c.x / A4.w) * 100,
+			top: (c.y / A4.h) * 100,
+			width: (c.w / A4.w) * 100,
+			height: (c.h / A4.h) * 100,
+			shape: c.shape,
+			url: signedMediaUrl(c.image)
+		}));
 		return {
 			id: s.id,
-			product: s.product,
-			capacity: s.capacity,
-			cols: Math.max(1, L.cols),
-			cellRatio: L.cellW / L.cellH,
+			summary: sheetSummary(slots),
+			fill: sheetFill(slots, settings),
 			departAt: s.print_mode === 'delay' && s.first_paid_at ? s.first_paid_at + s.print_delay_min * 60000 : null,
-			slots: slots.map((x) => ({ position: x.position, url: signedMediaUrl(x.image) }))
+			cells
 		};
 	});
 

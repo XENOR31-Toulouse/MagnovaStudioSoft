@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { sheetLayout } from '#lib/layout.ts';
+import { cellOf, packSheet, type Box } from '#lib/packing.ts';
 import { bestPrice } from '#lib/pricing.ts';
 import type { EventRow, Order, PaymentMethod, Product, Sheet } from '#lib/types.ts';
 import { DATA_DIR, all, db, get, run, tx } from './db';
@@ -10,6 +10,7 @@ import { eventOffer, getEvent } from './catalog';
 import { eventDir, toAbs, toRel } from './files';
 import { notify } from './bus';
 import { sheetPdf } from './pdf';
+import { layoutSlots, sheetSlots, sheetSummary } from './sheets';
 import { getSettings } from './settings';
 
 export class OrderError extends Error {}
@@ -127,46 +128,57 @@ export function deliverOrder(orderId: number) {
 	notify({ eventId: order.event_id, kind: 'order' });
 }
 
-/** Place chaque exemplaire dans la planche en cours de son format ; ouvre une planche si besoin. */
+/**
+ * Place la commande sur UNE planche, tous formats mélangés : la première planche en cours où elle
+ * tient en entier, sinon une nouvelle. Seule une commande plus grande qu'une planche est répartie.
+ */
 function placeOrderOnSheets(orderId: number, eventId: number) {
 	const settings = getSettings();
-	const touched = new Set<number>();
-	const items = all<{ id: number; copies: number; product_id: number }>(
-		'SELECT id, copies, product_id FROM order_items WHERE order_id = ? ORDER BY id',
+	const fits = (boxes: Box[]) => packSheet(boxes, settings) !== null;
+	const items = all<{ id: number; copies: number } & Pick<Product, 'name' | 'width_mm' | 'height_mm' | 'bleed_mm'>>(
+		`SELECT oi.id, oi.copies, p.name, p.width_mm, p.height_mm, p.bleed_mm
+		 FROM order_items oi JOIN products p ON p.id = oi.product_id WHERE oi.order_id = ? ORDER BY oi.id`,
 		orderId
 	);
-	for (const item of items) {
-		for (let k = 0; k < item.copies; k++) {
-			let sheet = get<Sheet>(
-				"SELECT * FROM sheets WHERE event_id = ? AND product_id = ? AND status = 'filling' ORDER BY id LIMIT 1",
-				eventId,
-				item.product_id
-			);
-			if (!sheet) {
-				const product = get<Product>('SELECT * FROM products WHERE id = ?', item.product_id)!;
-				const capacity = sheetLayout(product, settings).capacity;
-				if (capacity < 1) throw new OrderError(`Le format « ${product.name} » ne tient pas sur une planche A4.`);
-				const { id } = run(
-					'INSERT INTO sheets (event_id, product_id, capacity, created_at) VALUES (?, ?, ?, ?)',
-					eventId,
-					item.product_id,
-					capacity,
-					Date.now()
-				);
-				sheet = get<Sheet>('SELECT * FROM sheets WHERE id = ?', id)!;
-			}
-			// Première case libre (une annulation peut laisser un trou).
-			const used = new Set(
-				all<{ position: number }>('SELECT position FROM sheet_slots WHERE sheet_id = ?', sheet.id).map((r) => r.position)
-			);
-			let pos = 0;
-			while (used.has(pos)) pos++;
-			run('INSERT INTO sheet_slots (sheet_id, position, order_item_id) VALUES (?, ?, ?)', sheet.id, pos, item.id);
-			run('UPDATE sheets SET first_paid_at = COALESCE(first_paid_at, ?) WHERE id = ?', Date.now(), sheet.id);
-			touched.add(sheet.id);
-			if (used.size + 1 >= sheet.capacity) markReady([sheet.id]);
+	const boxes = items.flatMap((it) => {
+		if (!fits([cellOf(it)])) throw new OrderError(`Le format « ${it.name} » ne tient pas sur une planche A4.`);
+		return Array.from({ length: it.copies }, () => ({ itemId: it.id, ...cellOf(it) }));
+	});
+	const firstProduct = get<{ product_id: number }>('SELECT product_id FROM order_items WHERE id = ?', items[0].id)!.product_id;
+	const existing = (sheetId: number) => sheetSlots(sheetId).map(cellOf);
+	const newSheet = () =>
+		run(
+			'INSERT INTO sheets (event_id, product_id, capacity, created_at) VALUES (?, ?, 0, ?)',
+			eventId,
+			firstProduct, // format du premier magnet, pour l'historique ; une planche peut en mélanger plusieurs
+			Date.now()
+		).id;
+
+	// Groupes à poser ensemble : toute la commande, ou des morceaux d'une planche si elle est trop grande.
+	let chunks: (typeof boxes)[] = [boxes];
+	if (!fits(boxes)) {
+		chunks = [[]];
+		for (const b of boxes) {
+			if (!fits([...chunks.at(-1)!, b])) chunks.push([]);
+			chunks.at(-1)!.push(b);
 		}
 	}
+
+	const touched = new Set<number>();
+	for (const chunk of chunks) {
+		const filling = all<{ id: number }>("SELECT id FROM sheets WHERE event_id = ? AND status = 'filling' ORDER BY id", eventId);
+		const sheetId = filling.find((sh) => fits([...existing(sh.id), ...chunk]))?.id ?? newSheet();
+		let pos = all<{ p: number | null }>('SELECT MAX(position) AS p FROM sheet_slots WHERE sheet_id = ?', sheetId)[0].p ?? -1;
+		for (const b of chunk) run('INSERT INTO sheet_slots (sheet_id, position, order_item_id) VALUES (?, ?, ?)', sheetId, ++pos, b.itemId);
+		run('UPDATE sheets SET first_paid_at = COALESCE(first_paid_at, ?) WHERE id = ?', Date.now(), sheetId);
+		touched.add(sheetId);
+	}
+
+	// Planche pleine quand même le plus petit format proposé n'y rentre plus.
+	const smallest = eventOffer(eventId)
+		.map(cellOf)
+		.sort((a, b) => a.w * a.h - b.w * b.h)[0] ?? boxes.sort((a, b) => a.w * a.h - b.w * b.h)[0];
+	for (const id of touched) if (!fits([...existing(id), smallest])) markReady([id]);
 	return touched;
 }
 
@@ -201,23 +213,22 @@ function refreshOrderStatuses(eventId: number) {
 /** Génère le PDF des planches prêtes qui n'en ont pas encore. */
 export async function finalizeReadySheets() {
 	const settings = getSettings();
-	const sheets = all<Sheet & { event_name: string; product_name: string } & Pick<Product, 'width_mm' | 'height_mm' | 'bleed_mm'>>(
-		`SELECT s.*, e.name AS event_name, p.name AS product_name, p.width_mm, p.height_mm, p.bleed_mm
-		 FROM sheets s JOIN events e ON e.id = s.event_id JOIN products p ON p.id = s.product_id
+	const sheets = all<Sheet & { event_name: string }>(
+		`SELECT s.*, e.name AS event_name FROM sheets s JOIN events e ON e.id = s.event_id
 		 WHERE s.status = 'ready' AND s.pdf_path IS NULL`
 	);
 	for (const s of sheets) {
-		const slots = all<{ position: number; image: string; number: number }>(
-			`SELECT ss.position, oi.image, o.number FROM sheet_slots ss
-			 JOIN order_items oi ON oi.id = ss.order_item_id JOIN orders o ON o.id = oi.order_id
-			 WHERE ss.sheet_id = ? ORDER BY ss.position`,
-			s.id
-		);
+		const slots = sheetSlots(s.id);
+		const placed = layoutSlots(slots, settings);
+		if (!placed) {
+			// Possible seulement si les marges ont changé depuis le placement : on le signale sans bloquer les autres.
+			console.error(`[magnova] planche ${s.id} : les magnets ne tiennent plus avec les marges actuelles`);
+			continue;
+		}
 		const bytes = await sheetPdf({
-			title: `${s.event_name} · planche ${s.id} · ${s.product_name}`,
-			format: s,
+			title: `${s.event_name} · planche ${s.id} · ${sheetSummary(slots)}`,
 			settings,
-			slots: slots.map((x) => ({ position: x.position, image: toAbs(x.image), orderNumber: x.number }))
+			cells: placed.map((c) => ({ ...c, image: toAbs(c.image), orderNumber: c.number }))
 		});
 		const file = path.join(eventDir(s.event_id), 'sheets', `planche-${String(s.id).padStart(3, '0')}.pdf`);
 		await mkdir(path.dirname(file), { recursive: true });

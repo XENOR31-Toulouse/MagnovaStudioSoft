@@ -53,13 +53,16 @@ describe('commande → paiement → planche', () => {
 		expect(row.first_name).toBe('Léa');
 	});
 
-	it('remplit les planches et génère le PDF quand une planche est pleine', async () => {
+	it('garde chaque commande sur une seule planche et envoie la planche quand elle est pleine', async () => {
+		// Seuls les carrés sont proposés ici : « pleine » = plus de place pour un carré (15 par planche).
+		run('DELETE FROM event_products WHERE event_id = ? AND pack_id IN (SELECT id FROM product_packs WHERE product_id != ?)', eventId, productId);
 		const ev = getEvent(eventId)!;
-		// 3 + 14 = 17 magnets → 1 planche pleine (15) + 2 sur la suivante
-		const first = get<{ id: number }>('SELECT id FROM orders WHERE event_id = ? AND number = 1', eventId)!;
-		const second = orders.createOrder(ev, { firstName: 'Tom', items: [{ upload: await fakeUpload(), productId, copies: 14 }] });
+		const first = get<{ id: number }>('SELECT id FROM orders WHERE event_id = ? AND number = 1', eventId)!; // 3 carrés
+		const second = orders.createOrder(ev, { firstName: 'Tom', items: [{ upload: await fakeUpload(), productId, copies: 12 }] });
+		const third = orders.createOrder(ev, { firstName: 'Ana', items: [{ upload: await fakeUpload(), productId, copies: 14 }] });
 		await orders.payOrder(first.id, 'cash');
-		await orders.payOrder(second.id, 'sumup');
+		await orders.payOrder(second.id, 'sumup'); // 3 + 12 = 15 : planche pleine, envoyée
+		await orders.payOrder(third.id, 'cash'); // 14 : sur une nouvelle planche, sans être coupée
 
 		const sheets = all<{ id: number; status: string; pdf_path: string | null; n: number }>(
 			'SELECT s.*, (SELECT COUNT(*) FROM sheet_slots WHERE sheet_id = s.id) AS n FROM sheets s WHERE event_id = ? ORDER BY id',
@@ -67,8 +70,11 @@ describe('commande → paiement → planche', () => {
 		);
 		expect(sheets.map((s) => [s.status, s.n])).toEqual([
 			['ready', 15],
-			['filling', 2]
+			['filling', 14]
 		]);
+		const sheetsOf = (orderId: number) =>
+			all('SELECT DISTINCT ss.sheet_id FROM sheet_slots ss JOIN order_items oi ON oi.id = ss.order_item_id WHERE oi.order_id = ?', orderId).length;
+		expect([first.id, second.id, third.id].map(sheetsOf)).toEqual([1, 1, 1]);
 		const pdf = path.join(process.env.DATA_DIR!, sheets[0].pdf_path!);
 		expect(existsSync(pdf)).toBe(true);
 		expect(readFileSync(pdf).subarray(0, 5).toString()).toBe('%PDF-');
@@ -85,7 +91,21 @@ describe('commande → paiement → planche', () => {
 		for (const s of all<{ id: number; print_requested_at: number }>("SELECT * FROM sheets WHERE event_id = ? AND status = 'ready'", eventId))
 			orders.markSheetPrinted(s.id, s.print_requested_at);
 		const statuses = all<{ status: string }>('SELECT status FROM orders WHERE event_id = ? ORDER BY number', eventId);
-		expect(statuses.map((s) => s.status)).toEqual(['printed', 'printed']);
+		expect(statuses.map((s) => s.status)).toEqual(['printed', 'printed', 'printed']);
+	});
+
+	it('ne coupe une commande que si elle dépasse une planche entière', async () => {
+		const ev = getEvent(eventId)!;
+		const big = orders.createOrder(ev, { firstName: 'Club', items: [{ upload: await fakeUpload(), productId, copies: 20 }] });
+		await orders.payOrder(big.id, 'cash');
+		const counts = all<{ n: number }>(
+			`SELECT COUNT(*) AS n FROM sheet_slots ss JOIN order_items oi ON oi.id = ss.order_item_id
+			 WHERE oi.order_id = ? GROUP BY ss.sheet_id ORDER BY ss.sheet_id`,
+			big.id
+		).map((r) => r.n);
+		expect(counts).toEqual([15, 5]);
+		await orders.printNow(eventId);
+		for (const s of all<{ id: number }>("SELECT id FROM sheets WHERE event_id = ? AND status = 'ready'", eventId)) orders.markSheetPrintedByHand(s.id);
 	});
 
 	it('le mode « délai maximum » envoie la planche entamée après N minutes', async () => {
@@ -114,7 +134,9 @@ describe('commande → paiement → planche', () => {
 		expect(() => orders.markSheetPrintedByHand(sheet.id)).toThrow(/n’attend pas/);
 	});
 
-	it('accepte plusieurs formats dans une même commande : prix par format, une planche par format', async () => {
+	it('met plusieurs formats d’une commande sur la même planche, avec le prix de chaque format', async () => {
+		// On repropose tous les formats sur l'événement.
+		run('INSERT OR IGNORE INTO event_products (event_id, pack_id, price_cents) SELECT ?, id, price_cents FROM product_packs', eventId);
 		const ev = getEvent(eventId)!;
 		const round = get<{ id: number }>("SELECT id FROM products WHERE shape = 'round' ORDER BY id LIMIT 1")!.id;
 		const upload = async (pid: number) => {
@@ -147,11 +169,10 @@ describe('commande → paiement → planche', () => {
 			 JOIN order_items oi ON oi.id = ss.order_item_id WHERE oi.order_id = ? ORDER BY s.id`,
 			o.id
 		);
-		expect(new Set(sheets.map((s) => s.product_id))).toEqual(new Set([productId, round]));
-		// « Imprimée » seulement quand toutes ses planches sont sorties.
+		expect(sheets).toHaveLength(1); // carrés et rond sur la même planche
+		const pdf = get<{ pdf_path: string }>('SELECT pdf_path FROM sheets WHERE id = ?', sheets[0].id)!.pdf_path;
+		expect(readFileSync(path.join(process.env.DATA_DIR!, pdf)).subarray(0, 5).toString()).toBe('%PDF-');
 		orders.markSheetPrintedByHand(sheets[0].id);
-		expect(get<{ status: string }>('SELECT status FROM orders WHERE id = ?', o.id)!.status).toBe('printing');
-		orders.markSheetPrintedByHand(sheets[1].id);
 		expect(get<{ status: string }>('SELECT status FROM orders WHERE id = ?', o.id)!.status).toBe('printed');
 	});
 });

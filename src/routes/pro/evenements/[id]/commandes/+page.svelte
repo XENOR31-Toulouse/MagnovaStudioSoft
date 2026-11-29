@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { onMount } from 'svelte';
-	import Magnet from '#lib/client/Magnet.svelte';
+	import Magnet, { HEART_MASK } from '#lib/client/Magnet.svelte';
 	import { beep, chime, enableSound, haptic, liveEvent } from '#lib/client/live.ts';
 	import { euros } from '#lib/pricing.ts';
 	import { ORDER_STATUS_LABEL, PAYMENT_LABEL, formatNumber } from '#lib/types.ts';
@@ -32,7 +32,7 @@
 		{ key: 'ready', title: 'À remettre', tone: 'ok', list: shown.filter((o) => o.status === 'printed') }
 	]);
 	const done = $derived(shown.filter((o) => o.status === 'delivered' || o.status === 'cancelled').reverse());
-	const fillingCount = $derived(data.filling.reduce((s, f) => s + f.slots.length, 0));
+	const fillingCount = $derived(data.filling.reduce((s, f) => s + f.cells.length, 0));
 
 	/** Depuis quand la commande attend à son étape (création, paiement, sortie d'impression). */
 	function since(o: O) {
@@ -167,21 +167,20 @@
 
 			{#if col.key === 'print'}
 				{#each data.filling as sh (sh.id)}
-					{@const rows = Math.ceil(sh.capacity / sh.cols)}
 					<article class="sheet">
-						<strong>Planche n° {sh.id} · {sh.product}</strong>
+						<strong>Planche n° {sh.id}</strong>
 						<small>
-							{sh.slots.length} / {sh.capacity} ·
+							{sh.summary} · remplie à {Math.round(sh.fill * 100)} % ·
 							{sh.departAt ? (sh.departAt > now ? `part dans ${Math.ceil((sh.departAt - now) / 60000)} min ou dès qu’elle est pleine` : 'part maintenant') : 'part quand elle est pleine'}
 						</small>
-						<div class="a4" style="grid-template-columns: repeat({sh.cols}, 1fr)">
-							{#each Array.from({ length: rows * sh.cols }, (_, i) => i) as pos (pos)}
-								{@const slot = sh.slots.find((x) => x.position === pos)}
-								{#if pos < sh.capacity}
-									<span class="cell" class:free={!slot} style="aspect-ratio: {sh.cellRatio}">
-										{#if slot}<img src={slot.url} alt="" loading="lazy" />{/if}
-									</span>
-								{/if}
+						<div class="a4">
+							{#each sh.cells as c, i (i)}
+								<span
+									class="cell {c.shape}"
+									style="left: {c.left}%; top: {c.top}%; width: {c.width}%; height: {c.height}%; --mask: {HEART_MASK}"
+								>
+									<img src={c.url} alt="" loading="lazy" />
+								</span>
 							{/each}
 						</div>
 					</article>
@@ -395,25 +394,26 @@
 		margin-top: -6px;
 	}
 	.a4 {
-		display: grid;
-		gap: 4px;
-		padding: 8px;
-		width: min(100%, 190px);
+		position: relative;
+		width: min(100%, 200px);
 		align-self: center;
 		background: var(--bg);
 		border: 1px solid var(--line);
 		aspect-ratio: 210 / 297;
-		align-content: center;
 	}
 	.cell {
-		display: block;
+		position: absolute;
 		overflow: hidden;
 		border-radius: 2px;
 		background: var(--linen);
 	}
-	.cell.free {
-		background: none;
-		border: 1px dashed var(--linen);
+	.cell.round {
+		border-radius: 50%;
+	}
+	.cell.heart {
+		border-radius: 0;
+		-webkit-mask: var(--mask) center / 100% 100% no-repeat;
+		mask: var(--mask) center / 100% 100% no-repeat;
 	}
 	.cell img {
 		width: 100%;
