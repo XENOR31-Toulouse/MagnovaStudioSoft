@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
+	import Brand from '#lib/client/Brand.svelte';
 	import Editor from '#lib/client/Editor.svelte';
+	import Magnet from '#lib/client/Magnet.svelte';
 	import {
 		BLUR_DPI,
 		defaultCrop,
@@ -12,12 +14,14 @@
 		withRetry,
 		type Crop
 	} from '#lib/client/photo.ts';
-	import { bestPrice, euros, missingToComplete } from '#lib/pricing.ts';
+	import { bestPrice, euros, missingToComplete, packNudge } from '#lib/pricing.ts';
+	import { SHAPE_LABEL } from '#lib/types.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 	// svelte-ignore state_referenced_locally
-	const { event, products } = data; // fixe pendant la commande : on ne recharge pas la page
+	const { event, products, waitMin } = data; // fixe pendant la commande : on ne recharge pas la page
+	type Product = (typeof products)[number];
 
 	type Item = {
 		key: string;
@@ -31,9 +35,14 @@
 		uploadId?: string;
 	};
 
+	// Un seul format : on saute l'étape du choix.
+	type Step = 'format' | 'photos' | 'recap';
+	const steps: Step[] = products.length > 1 ? ['format', 'photos', 'recap'] : ['photos', 'recap'];
+	const STEP_LABEL: Record<Step, string> = { format: 'Format', photos: 'Photos', recap: 'Récap' };
+
+	let step = $state<Step>(steps[0]);
 	let productId = $state(products[0]?.id ?? 0);
 	let items = $state<Item[]>([]);
-	let step = $state<'build' | 'recap'>('build');
 	let editing = $state<Item | null>(null);
 	let busy = $state('');
 	let progress = $state(0);
@@ -41,6 +50,7 @@
 	let firstName = $state('');
 	let email = $state('');
 	let previous = $state<{ token: string; number: number }[]>([]);
+	let picker = $state<HTMLInputElement>();
 
 	const product = (id: number) => products.find((p) => p.id === id)!;
 	const current = $derived(product(productId));
@@ -58,6 +68,17 @@
 	const total = $derived(lines.reduce((s, l) => s + (l.best?.cents ?? 0), 0));
 	const count = $derived(lines.reduce((s, l) => s + l.n, 0));
 	const valid = $derived(lines.length > 0 && lines.every((l) => l.best));
+	const nudge = $derived.by(() => {
+		const n = items.filter((i) => i.productId === productId).reduce((s, i) => s + i.copies, 0);
+		return packNudge(n, current.packs);
+	});
+	const payText = $derived(
+		event.payment.includes('sumup') && event.payment.includes('cash')
+			? 'Espèces ou carte, au stand'
+			: event.payment.includes('sumup')
+				? 'Paiement par carte au stand'
+				: 'Paiement en espèces au stand'
+	);
 
 	const storeKey = `magnova:${event.code}`;
 	onMount(() => {
@@ -82,22 +103,14 @@
 	async function addFiles(list: FileList | null) {
 		if (!list?.length) return;
 		error = '';
+		step = 'photos';
 		const files = [...list];
 		for (const [k, file] of files.entries()) {
 			busy = `Préparation des photos… ${k + 1} / ${files.length}`;
 			try {
 				const crop = defaultCrop();
 				const { blob, dpi } = await prepare(file, crop, productId);
-				items.push({
-					key: crypto.randomUUID(),
-					file,
-					productId,
-					crop,
-					copies: 1,
-					blob,
-					thumb: URL.createObjectURL(blob),
-					dpi
-				});
+				items.push({ key: crypto.randomUUID(), file, productId, crop, copies: 1, blob, thumb: URL.createObjectURL(blob), dpi });
 			} catch (e: any) {
 				error = `${file.name} : ${e.message}`;
 			}
@@ -113,13 +126,16 @@
 	}
 
 	function duplicate(item: Item) {
-		const i = items.indexOf(item);
-		items.splice(i + 1, 0, { ...item, key: crypto.randomUUID(), copies: 1, thumb: URL.createObjectURL(item.blob) });
+		editing = null;
+		items.splice(items.indexOf(item) + 1, 0, { ...item, key: crypto.randomUUID(), copies: 1, thumb: URL.createObjectURL(item.blob) });
 	}
 
-	function remove(item: Item) {
-		URL.revokeObjectURL(item.thumb);
-		items.splice(items.indexOf(item), 1);
+	function less(item: Item) {
+		if (item.copies > 1) item.copies--;
+		else {
+			URL.revokeObjectURL(item.thumb);
+			items.splice(items.indexOf(item), 1);
+		}
 	}
 
 	async function submit(e: SubmitEvent) {
@@ -167,137 +183,191 @@
 		}
 	}
 
-	const size = (p: (typeof products)[number]) =>
-		`${p.width_mm} × ${p.height_mm} mm${p.shape === 'round' ? ', rond' : ''}`;
-	const packText = (p: (typeof products)[number]) =>
+	// Choix du format : aperçus à l'échelle (1,25 px par mm). Ailleurs : la photo remplit la place.
+	function previewSize(p: Product, box: number, toScale = false) {
+		const fit = box / Math.max(p.width_mm, p.height_mm);
+		const k = toScale ? Math.min(1.25, fit) : fit;
+		return { w: Math.round(p.width_mm * k), h: Math.round(p.height_mm * k) };
+	}
+	const trimOf = (p: Product) => ({ x: p.bleed_mm / p.width_mm, y: p.bleed_mm / p.height_mm });
+	const dims = (p: Product) =>
+		p.shape === 'round' ? `${p.width_mm} mm` : `${p.width_mm} × ${p.height_mm} mm`;
+	const fromPrice = (p: Product) => Math.min(...p.packs.map((k) => k.price_cents));
+	const packText = (p: Product) =>
 		p.packs.map((k) => `${k.quantity} magnet${k.quantity > 1 ? 's' : ''} ${euros(k.price_cents)}`).join(' · ');
+	const sample = (pid: number) => (items.find((i) => i.productId === pid) ?? items[0])?.thumb ?? null;
+	const ordinal = (n: number) => String(n).padStart(3, '0');
 </script>
 
 <svelte:head><title>{event.name} · Magnova</title></svelte:head>
 
-<main class="wrap stack" style="max-width: 640px; padding-bottom: 120px">
-	<header>
-		<h1>{event.name}</h1>
-		{#if event.welcome}<p class="muted" style="white-space: pre-line">{event.welcome}</p>{/if}
-	</header>
+{#snippet stepper()}
+	<ol class="stepper" aria-label="Étapes">
+		{#each steps as s, i (s)}
+			<li class:done={steps.indexOf(step) >= i} aria-current={s === step ? 'step' : undefined}>
+				<span class="seg"></span>{i + 1}&nbsp;&nbsp;{STEP_LABEL[s]}
+			</li>
+		{/each}
+	</ol>
+{/snippet}
 
-	{#if previous.length}
-		<p class="card">
-			Déjà commandé ici :
-			{#each previous as o, i (o.token)}{i ? ', ' : ' '}<a href="/e/{event.code}/t/{o.token}">commande n° {String(o.number).padStart(3, '0')}</a>{/each}
-		</p>
-	{/if}
+<input bind:this={picker} type="file" accept="image/*" multiple hidden onchange={(e) => { addFiles(e.currentTarget.files); e.currentTarget.value = ''; }} />
+
+<main class="wrap page">
+	<Brand chip={event.name} />
 
 	{#if event.status !== 'open'}
-		<div class="card">
-			<h2>{event.status === 'draft' ? 'Les commandes ouvrent bientôt' : 'Les commandes sont terminées'}</h2>
-			<p class="muted">{event.status === 'draft' ? 'Reviens au début de l’événement.' : 'Merci et à bientôt !'}</p>
-		</div>
+		<section class="closed">
+			<p class="eyebrow">{event.name}</p>
+			<h1>{event.status === 'draft' ? 'Les commandes ouvrent bientôt.' : 'Les commandes sont terminées.'}</h1>
+			<p class="muted">{event.status === 'draft' ? 'Reviens au début de l’événement : ce lien restera le même.' : 'Merci, et à bientôt !'}</p>
+		</section>
 	{:else if !products.length}
 		<p class="card">Aucun produit n’est proposé pour l’instant.</p>
-	{:else if step === 'build'}
-		{#if products.length > 1}
+	{:else}
+		{@render stepper()}
+
+		{#if previous.length && step !== 'recap'}
+			<p class="previous">
+				Déjà commandé ici :
+				{#each previous as o, i (o.token)}{i ? ', ' : ' '}<a href="/e/{event.code}/t/{o.token}">n° {ordinal(o.number)}</a>{/each}
+			</p>
+		{/if}
+
+		{#if step === 'format'}
 			<section class="stack">
-				<h2>1. Choisis ton format</h2>
-				<div class="grid">
+				<h1 class="hero">Vos photos en magnets,<br /><em>prêts en quelques minutes.</em></h1>
+				{#if event.welcome}<p class="muted welcome">{event.welcome}</p>{/if}
+				<div class="chips">
+					{#if waitMin}<span class="chip live"><i></i>Attente actuelle ~ {waitMin} min</span>{/if}
+					<span class="chip">{payText}</span>
+				</div>
+				<p class="eyebrow">Choisis ton format</p>
+				<div class="formats">
 					{#each products as p (p.id)}
-						<button type="button" class="choice" class:on={p.id === productId} onclick={() => (productId = p.id)}>
-							<strong>{p.name}</strong>
-							<span class="muted">{size(p)}</span>
-							<span>{packText(p)}</span>
+						{@const s = previewSize(p, 84, true)}
+						<button type="button" class="format" class:on={p.id === productId} aria-pressed={p.id === productId} onclick={() => (productId = p.id)}>
+							<span class="stage"><Magnet shape={p.shape} w={s.w} h={s.h} src={sample(p.id)} trim={trimOf(p)} /></span>
+							<span class="info">
+								<span class="fname">{SHAPE_LABEL[p.shape]}</span>
+								<span class="muted small">{dims(p)}</span>
+								<span class="from">dès {euros(fromPrice(p))}</span>
+							</span>
+							{#if p.id === productId}<span class="tick" aria-hidden="true">✓</span>{/if}
 						</button>
 					{/each}
 				</div>
+				<p class="muted tiny">Formats à l’échelle les uns par rapport aux autres.</p>
 			</section>
-		{:else}
-			<p class="card"><strong>{current.name}</strong> · {size(current)}<br /><span class="muted">{packText(current)}</span></p>
-		{/if}
+		{:else if step === 'photos'}
+			<section class="stack">
+				<div class="row between">
+					<h1 class="title">
+						{#if steps[0] === 'format'}<button type="button" class="back" onclick={() => (step = 'format')} aria-label="Retour aux formats">‹</button>{/if}
+						{SHAPE_LABEL[current.shape]} <span class="muted">{dims(current)}</span>
+					</h1>
+					{#if steps[0] === 'format'}<button type="button" class="link" onclick={() => (step = 'format')}>Changer</button>{/if}
+				</div>
+				{#if steps[0] !== 'format' && event.welcome}<p class="muted welcome">{event.welcome}</p>{/if}
 
-		<section class="stack">
-			<h2>{products.length > 1 ? '2. ' : ''}Ajoute tes photos</h2>
-			<div class="row">
-				<label class="btn primary big-label">
-					📷 Prendre une photo
-					<input type="file" accept="image/*" capture="environment" hidden onchange={(e) => { addFiles(e.currentTarget.files); e.currentTarget.value = ''; }} />
-				</label>
-				<label class="btn big-label">
-					🖼️ Galerie
-					<input type="file" accept="image/*" multiple hidden onchange={(e) => { addFiles(e.currentTarget.files); e.currentTarget.value = ''; }} />
-				</label>
-			</div>
+				{#if nudge}
+					<div class="nudge">
+						<div>
+							<strong>1 photo de plus = seulement +{euros(nudge.extra)}</strong>
+							<span>{nudge.count} magnets pour {euros(nudge.total)} au lieu de {euros(nudge.without)}</span>
+						</div>
+						<button type="button" class="primary" onclick={() => picker?.click()}>+ Photo</button>
+					</div>
+				{/if}
 
-			{#if items.length}
-				<p class="muted">Touche une photo pour la recadrer.</p>
 				<ul class="photos">
 					{#each items as item (item.key)}
 						{@const p = product(item.productId)}
-						<li class="card">
-							<button type="button" class="thumb" onclick={() => (editing = item)} aria-label="Recadrer">
-								<img src={item.thumb} alt="" class:round={p.shape === 'round'} style="aspect-ratio: {p.target.w} / {p.target.h}" />
+						{@const s = previewSize(p, 118)}
+						<li>
+							<button type="button" class="stage" onclick={() => (editing = item)} aria-label="Recadrer cette photo">
+								<Magnet shape={p.shape} w={s.w} h={s.h} src={item.thumb} trim={trimOf(p)} />
+								<span class="edit" aria-hidden="true">✎</span>
+								{#if item.dpi < BLUR_DPI}<span class="blur">Un peu floue</span>{/if}
+								{#if p.id !== productId}<span class="other">{SHAPE_LABEL[p.shape]}</span>{/if}
 							</button>
-							{#if products.length > 1}<small class="muted">{p.name}</small>{/if}
-							{#if item.dpi < BLUR_DPI}<small class="warn">⚠️ Un peu floue</small>{/if}
-							<div class="row qty">
-								<button type="button" aria-label="Moins" disabled={item.copies <= 1} onclick={() => item.copies--}>−</button>
+							<div class="qty">
+								<button type="button" onclick={() => less(item)} aria-label={item.copies > 1 ? 'Un exemplaire de moins' : 'Retirer la photo'}>
+									{item.copies > 1 ? '−' : '🗑'}
+								</button>
 								<span>× {item.copies}</span>
-								<button type="button" aria-label="Plus" onclick={() => item.copies++}>+</button>
-							</div>
-							<div class="row qty">
-								<button type="button" onclick={() => duplicate(item)} title="Dupliquer pour un autre recadrage">⧉</button>
-								<button type="button" class="danger" onclick={() => remove(item)} aria-label="Supprimer">🗑</button>
+								<button type="button" onclick={() => item.copies++} aria-label="Un exemplaire de plus">+</button>
 							</div>
 						</li>
 					{/each}
+					<li class="add" class:alone={!items.length}>
+						<button type="button" onclick={() => picker?.click()} disabled={!!busy}>
+							<span class="plus">+</span>
+							<strong>{items.length ? 'Ajouter des photos' : 'Ajoute tes photos'}</strong>
+							<span class="muted small">appareil photo ou galerie</span>
+						</button>
+					</li>
 				</ul>
-			{/if}
-		</section>
-	{:else}
-		<form class="stack" onsubmit={submit}>
-			<h2>Récapitulatif</h2>
-			<div class="card">
-				<table>
-					<tbody>
-						{#each lines as l (l.p.id)}
-							<tr>
-								<td>{l.p.name}<br /><small class="muted">{l.n} magnet{l.n > 1 ? 's' : ''}</small></td>
-								<td style="text-align: right">{euros(l.best?.cents ?? 0)}</td>
-							</tr>
+				{#if busy}<p class="muted" aria-live="polite">{busy}</p>{/if}
+				{#if error}<p class="error">{error}</p>{/if}
+			</section>
+		{:else}
+			<form class="stack" onsubmit={submit}>
+				<h1 class="title">
+					<button type="button" class="back" onclick={() => (step = 'photos')} aria-label="Retour aux photos" disabled={!!busy}>‹</button>
+					Récapitulatif
+				</h1>
+				<div class="card recap">
+					<div class="strip">
+						{#each items.slice(0, 6) as item (item.key)}
+							{@const p = product(item.productId)}
+							{@const s = previewSize(p, 46)}
+							<Magnet shape={p.shape} w={s.w} h={s.h} src={item.thumb} trim={trimOf(p)} />
 						{/each}
-						<tr><td><strong>Total</strong></td><td style="text-align: right"><strong>{euros(total)}</strong></td></tr>
-					</tbody>
-				</table>
-			</div>
-			<label>Prénom <input bind:value={firstName} required maxlength="40" autocomplete="given-name" /></label>
-			<label>Email <span class="muted">(facultatif)</span><input type="email" bind:value={email} maxlength="120" autocomplete="email" /></label>
-			<p class="muted" style="font-size: 0.85rem">
-				Tu paieras au stand, en espèces ou par carte. Tes photos servent uniquement à imprimer ta commande et sont
-				supprimées après l’événement. <a href="/confidentialite" target="_blank">Confidentialité</a>
-			</p>
-			{#if busy}
-				<div class="progress" aria-live="polite"><div style="width: {Math.round(progress * 100)}%"></div></div>
-				<p class="muted">{busy}</p>
-			{/if}
-			{#if error}<p class="error">{error}</p>{/if}
-			<div class="row">
-				<button type="button" disabled={!!busy} onclick={() => (step = 'build')}>← Modifier</button>
-				<button class="primary big" style="flex: 1" disabled={!!busy || !firstName.trim()}>Valider la commande</button>
-			</div>
-		</form>
+						{#if items.length > 6}<span class="muted small">+ {items.length - 6}</span>{/if}
+					</div>
+					{#each lines as l (l.p.id)}
+						<div class="line">
+							<span>{SHAPE_LABEL[l.p.shape]} {dims(l.p)}<br /><small class="muted">{l.n} magnet{l.n > 1 ? 's' : ''}</small></span>
+							<span>{euros(l.best?.cents ?? 0)}</span>
+						</div>
+					{/each}
+					<div class="line total"><span>Total</span><span>{euros(total)}</span></div>
+				</div>
+				<label>Prénom <input bind:value={firstName} required maxlength="40" autocomplete="given-name" placeholder="Pour t’appeler au stand" /></label>
+				<label>Email <span class="muted">(facultatif)</span><input type="email" bind:value={email} maxlength="120" autocomplete="email" /></label>
+				<p class="muted small">
+					{payText}, une fois ta commande validée. Tes photos servent uniquement à l’impression et sont supprimées
+					après l’événement. <a href="/confidentialite" target="_blank">Confidentialité</a>
+				</p>
+				{#if busy}
+					<div class="progress" aria-live="polite"><div style="width: {Math.round(progress * 100)}%"></div></div>
+					<p class="muted">{busy}</p>
+				{/if}
+				{#if error}<p class="error">{error}</p>{/if}
+				<button class="primary big wide" disabled={!!busy || !firstName.trim()}>Valider la commande · {euros(total)}</button>
+			</form>
+		{/if}
 	{/if}
-
-	{#if step === 'build' && busy}<p class="muted" aria-live="polite">{busy}</p>{/if}
-	{#if step === 'build' && error}<p class="error">{error}</p>{/if}
 </main>
 
-{#if event.status === 'open' && step === 'build' && count > 0}
+{#if event.status === 'open' && products.length && step !== 'recap'}
 	<div class="bar">
-		<div>
-			<strong>{count} magnet{count > 1 ? 's' : ''} · {euros(total)}</strong>
-			{#each lines.filter((l) => l.missing) as l (l.p.id)}
-				<br /><small class="warn">Ajoute encore {l.missing} « {l.p.name} » pour compléter un pack</small>
-			{/each}
-		</div>
-		<button class="primary big" disabled={!valid || !!busy} onclick={() => (step = 'recap')}>Continuer</button>
+		{#if step === 'format'}
+			<p class="muted small center">{packText(current)}</p>
+			<button class="primary big wide" onclick={() => (items.length ? (step = 'photos') : picker?.click())}>
+				{items.length ? 'Continuer avec mes photos' : 'Ajouter mes photos'}
+			</button>
+		{:else}
+			<div class="sum">
+				<span class="muted small">{count} magnet{count > 1 ? 's' : ''}</span>
+				<strong class="serif">{euros(total)}</strong>
+				{#each lines.filter((l) => l.missing) as l (l.p.id)}
+					<small class="warn">Encore {l.missing} {SHAPE_LABEL[l.p.shape].toLowerCase()} pour un pack</small>
+				{/each}
+			</div>
+			<button class="primary big" disabled={!valid || !!busy} onclick={() => (step = 'recap')}>Continuer</button>
+		{/if}
 	</div>
 {/if}
 
@@ -310,69 +380,329 @@
 		shape={p.shape}
 		bleedRatio={{ x: p.bleed_mm / (p.width_mm + 2 * p.bleed_mm), y: p.bleed_mm / (p.height_mm + 2 * p.bleed_mm) }}
 		onDone={(c) => saveCrop(editing!, c)}
+		onDuplicate={() => duplicate(editing!)}
 		onCancel={() => (editing = null)}
 	/>
 {/if}
 
 <style>
-	.choice {
+	.page {
+		max-width: 560px;
+		padding-bottom: 150px;
+	}
+	.stepper {
+		list-style: none;
+		display: flex;
+		gap: 8px;
+		padding: 0;
+		margin: 14px 0 18px;
+	}
+	.stepper li {
+		flex: 1;
+		font-size: 0.72rem;
+		color: var(--muted);
+	}
+	.stepper .seg {
+		display: block;
+		height: 4px;
+		border-radius: 2px;
+		background: var(--linen);
+		margin-bottom: 6px;
+	}
+	.stepper li.done {
+		color: var(--accent);
+	}
+	.stepper li.done .seg {
+		background: var(--accent);
+	}
+	.stepper li[aria-current] {
+		font-weight: 600;
+	}
+	.hero {
+		font-size: clamp(1.75rem, 7.5vw, 2.3rem);
+		margin: 0;
+	}
+	.hero em,
+	.closed h1 {
+		color: var(--accent);
+	}
+	.closed {
+		padding: 12vh 0;
+	}
+	.welcome {
+		white-space: pre-line;
+		margin: 0;
+	}
+	.title {
+		display: flex;
+		align-items: baseline;
+		gap: 8px;
+		font-size: 1.35rem;
+		margin: 0;
+	}
+	.title .muted {
+		font: 400 0.8rem var(--sans);
+	}
+	.back {
+		min-height: 0;
+		padding: 0 6px 0 0;
+		border: 0;
+		background: none;
+		font: 400 1.8rem/1 var(--serif);
+		color: var(--ink);
+	}
+	.link {
+		min-height: 0;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: var(--accent);
+		font-weight: 500;
+		font-size: 0.85rem;
+	}
+	.between {
+		justify-content: space-between;
+		flex-wrap: nowrap;
+	}
+	.previous {
+		font-size: 0.85rem;
+		color: var(--muted);
+		margin: 0 0 12px;
+	}
+	.chips {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+	}
+	.chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		padding: 8px 14px;
+		border-radius: 999px;
+		background: var(--sand);
+		color: var(--muted);
+		font-size: 0.78rem;
+		font-weight: 500;
+	}
+	.chip.live {
+		background: var(--ok-soft);
+		color: var(--ok);
+	}
+	.chip.live i {
+		width: 8px;
+		height: 8px;
+		border-radius: 50%;
+		background: var(--ok);
+	}
+	.formats {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 12px;
+	}
+	.format {
+		position: relative;
+		display: flex;
 		flex-direction: column;
-		align-items: flex-start;
-		height: auto;
-		padding: 12px 14px;
-		text-align: left;
+		align-items: stretch;
+		padding: 0;
+		min-height: 0;
+		overflow: hidden;
+		border-radius: var(--radius);
+		border: 1px solid var(--line);
+		background: var(--surface);
 		font-weight: 400;
+		text-align: left;
 	}
-	.choice.on {
+	.format.on {
 		border-color: var(--accent);
-		box-shadow: 0 0 0 2px var(--accent);
+		box-shadow: inset 0 0 0 1px var(--accent);
 	}
-	.big-label {
-		flex: 1 1 200px;
-		white-space: nowrap;
-		min-height: 56px;
-		font-size: 1.05rem;
+	.stage {
+		position: relative;
+		display: grid;
+		place-items: center;
+		height: 112px;
+		background: var(--sand);
+	}
+	.info {
+		display: flex;
+		flex-direction: column;
+		padding: 12px 14px 14px;
+	}
+	.fname {
+		font: 400 1.15rem var(--serif);
+	}
+	.from {
+		color: var(--accent);
+		font-weight: 600;
+		font-size: 0.8rem;
+		margin-top: 2px;
+	}
+	.tick {
+		position: absolute;
+		top: 10px;
+		right: 10px;
+		width: 22px;
+		height: 22px;
+		border-radius: 50%;
+		display: grid;
+		place-items: center;
+		background: var(--accent);
+		color: #fff;
+		font-size: 0.75rem;
+	}
+	.small {
+		font-size: 0.8rem;
+	}
+	.tiny {
+		font-size: 0.72rem;
+		margin: 0;
+	}
+	.center {
+		text-align: center;
+		margin: 0 0 8px;
+	}
+	.nudge {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		padding: 14px 16px;
+		border-radius: 16px;
+		background: var(--peach-soft);
+	}
+	.nudge div {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		font-size: 0.9rem;
+	}
+	.nudge span {
+		color: var(--muted);
+		font-size: 0.8rem;
+	}
+	.nudge button {
+		min-height: 38px;
+		flex: none;
 	}
 	.photos {
 		list-style: none;
 		padding: 0;
 		margin: 0;
 		display: grid;
-		gap: 10px;
-		grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 12px;
 	}
 	.photos li {
-		padding: 8px;
 		display: flex;
 		flex-direction: column;
-		gap: 6px;
+		border-radius: var(--radius);
+		border: 1px solid var(--line);
+		background: var(--surface);
+		overflow: hidden;
 	}
-	.thumb {
-		padding: 0;
-		border: 0;
-		min-height: 0;
-		background: none;
-	}
-	.thumb img {
+	.photos .stage {
+		height: 150px;
 		width: 100%;
-		display: block;
-		border-radius: 6px;
-		object-fit: cover;
+		border: 0;
+		border-radius: 0;
+		padding: 0;
 	}
-	.thumb img.round {
+	.edit {
+		position: absolute;
+		top: 10px;
+		right: 10px;
+		width: 34px;
+		height: 34px;
 		border-radius: 50%;
+		display: grid;
+		place-items: center;
+		background: #fff;
+		border: 1px solid var(--line);
+		font-size: 0.95rem;
+	}
+	.blur,
+	.other {
+		position: absolute;
+		top: 12px;
+		left: 10px;
+		padding: 3px 10px;
+		border-radius: 999px;
+		font-size: 0.7rem;
+		font-weight: 600;
+		background: var(--warn-soft);
+		color: var(--warn);
+	}
+	.other {
+		top: auto;
+		bottom: 8px;
+		background: #fff;
+		color: var(--muted);
 	}
 	.qty {
+		display: flex;
+		align-items: center;
 		justify-content: space-between;
-		flex-wrap: nowrap;
+		margin: 10px;
+		border-radius: 999px;
+		background: var(--sand);
+		font-weight: 600;
+		font-size: 0.9rem;
 	}
 	.qty button {
-		min-height: 36px;
-		padding: 0 12px;
+		min-height: 38px;
+		width: 44px;
+		padding: 0;
+		border: 0;
+		background: none;
+		font-size: 1.1rem;
 	}
-	.warn {
-		color: var(--warn);
-		font-weight: 600;
+	.add {
+		border-style: dashed !important;
+		border-color: var(--muted) !important;
+		background: none !important;
+	}
+	.add.alone {
+		grid-column: 1 / -1;
+	}
+	.add button {
+		flex: 1;
+		flex-direction: column;
+		gap: 4px;
+		min-height: 200px;
+		border: 0;
+		background: none;
+		font-weight: 400;
+	}
+	.add.alone button {
+		min-height: 240px;
+	}
+	.plus {
+		font: 400 2.4rem/1 var(--serif);
+		color: var(--accent);
+	}
+	.recap {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+	.strip {
+		display: flex;
+		gap: 10px;
+		align-items: center;
+		flex-wrap: wrap;
+		padding-bottom: 6px;
+	}
+	.line {
+		display: flex;
+		justify-content: space-between;
+		gap: 12px;
+		padding-top: 10px;
+		border-top: 1px solid var(--line);
+	}
+	.line.total {
+		font: 400 1.25rem var(--serif);
 	}
 	.bar {
 		position: fixed;
@@ -380,18 +710,40 @@
 		right: 0;
 		bottom: 0;
 		display: flex;
+		flex-wrap: wrap;
 		gap: 12px;
 		align-items: center;
 		justify-content: space-between;
-		padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+		padding: 12px max(16px, calc((100vw - 528px) / 2)) calc(14px + env(safe-area-inset-bottom));
 		background: var(--surface);
 		border-top: 1px solid var(--line);
-		box-shadow: 0 -4px 16px rgb(0 0 0 / 0.06);
+	}
+	.bar .center {
+		width: 100%;
+	}
+	.wide {
+		width: 100%;
+	}
+	.sum {
+		display: flex;
+		flex-direction: column;
+	}
+	.sum strong {
+		font-size: 1.5rem;
+		font-weight: 400;
+		line-height: 1.1;
+	}
+	.sum + button {
+		min-width: 170px;
+	}
+	.warn {
+		color: var(--warn);
+		font-weight: 600;
 	}
 	.progress {
-		height: 10px;
+		height: 8px;
 		border-radius: 99px;
-		background: var(--line);
+		background: var(--linen);
 		overflow: hidden;
 	}
 	.progress div {

@@ -7,9 +7,13 @@ et les planches A4 payées s'impriment toutes seules. Le plan complet est dans
 
 ## Ce que contient le MVP (phase 1)
 
-- **Page client** `/e/<code>` : choix du format, photos (appareil ou galerie), recadrage au ratio exact
-  (glisser, pincer, zoom, rotation), alerte « photo floue » sous ~150 dpi, prix calculé avec les packs,
-  envoi photo par photo avec reprise, ticket avec statut en direct.
+- **Page client** `/e/<code>` aux couleurs de Magnova, en 3 étapes (format, photos, récap) :
+  formats dessinés à l'échelle (carré, rectangle, rond, cœur), aperçu de chaque photo dans la vraie forme
+  du magnet, recadrage au ratio exact (glisser, pincer, zoom, rotation, duplication), alerte « photo floue »
+  sous ~150 dpi, prix calculé avec les packs et incitation quand une photo de plus coûte moins cher,
+  attente actuelle estimée, envoi photo par photo avec reprise.
+- **Ticket** : numéro, frise de suivi (envoyée, payée, impression, prête), départ estimé de la planche
+  et son remplissage, « me prévenir » (vibration + notification tant que la page reste ouverte).
 - **Espace pro** `/pro` : événements (création, duplication, ouverture/fermeture), QR code et affiche A5,
   prix par événement, commandes en direct (SSE + son), encaissement Espèces/SumUp en un clic,
   remise au client, annulation, planches (remplissage, « Imprimer maintenant », réimpression, PDF),
@@ -37,7 +41,10 @@ npm run check             # types
 ```
 
 Au premier lancement, un format d'exemple est créé (magnet carré 50 × 50 mm, fond perdu 2 mm,
-1 = 3 €, 2 = 5 €). **À remplacer par les vraies dimensions** dans Produits.
+1 = 3 €, 2 = 5 €). Ajoute tes autres formats dans Produits (rectangle 78 × 53, ronds 25 / 32 / 45 / 58,
+cœur 57 × 53) avec **le fond perdu demandé par chaque presse**.
+
+Les maquettes des propositions UX/UI sont dans `design/` (fichier FigCraft).
 
 Pour tester sur un vrai téléphone, l'appareil photo exige HTTPS : utilise le déploiement ou un tunnel.
 

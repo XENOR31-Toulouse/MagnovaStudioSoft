@@ -1,4 +1,6 @@
-export type Shape = 'square' | 'round' | 'rect';
+export type Shape = 'square' | 'round' | 'rect' | 'heart';
+
+export const SHAPE_LABEL: Record<Shape, string> = { square: 'Carré', rect: 'Rectangle', round: 'Rond', heart: 'Cœur' };
 export type EventStatus = 'draft' | 'open' | 'closed';
 export type PrintMode = 'full' | 'delay' | 'immediate';
 export type OrderStatus = 'pending' | 'paid' | 'printing' | 'printed' | 'delivered' | 'cancelled';

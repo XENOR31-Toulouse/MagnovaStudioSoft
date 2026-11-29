@@ -30,6 +30,7 @@
 					<option value="square">Carré</option>
 					<option value="rect">Rectangle</option>
 					<option value="round">Rond</option>
+					<option value="heart">Cœur</option>
 				</select>
 			</label>
 			<label style="display: flex; align-items: center; min-height: 44px"><input type="checkbox" name="active" checked={!!p.active} />Actif</label>
@@ -69,6 +70,7 @@
 				<option value="square">Carré</option>
 				<option value="rect">Rectangle</option>
 				<option value="round">Rond</option>
+					<option value="heart">Cœur</option>
 			</select>
 		</label>
 		<button class="primary">Ajouter</button>

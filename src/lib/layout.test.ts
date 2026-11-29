@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sheetLayout, targetPixels } from './layout';
-import { bestPrice, missingToComplete } from './pricing';
+import { bestPrice, missingToComplete, packNudge } from './pricing';
 
 describe('sheetLayout', () => {
 	it("donne 3 × 5 = 15 magnets pour l'exemple du dossier", () => {
@@ -35,5 +35,21 @@ describe('bestPrice', () => {
 		const only3 = [{ quantity: 3, price_cents: 800 }];
 		expect(bestPrice(2, only3)).toBeNull();
 		expect(missingToComplete(2, only3)).toBe(1);
+	});
+});
+
+describe('packNudge', () => {
+	const packs = [
+		{ quantity: 1, price_cents: 300 },
+		{ quantity: 2, price_cents: 500 },
+		{ quantity: 5, price_cents: 1100 }
+	];
+	it('signale quand une photo de plus coûte moins qu’un magnet à l’unité', () => {
+		expect(packNudge(1, packs)).toEqual({ count: 2, extra: 200, total: 500, without: 600 });
+		expect(packNudge(4, packs)).toEqual({ count: 5, extra: 100, total: 1100, without: 1500 });
+	});
+	it('se tait quand la photo suivante est au prix normal', () => {
+		expect(packNudge(2, packs)).toBeNull(); // 3 magnets = 5 + 3 : +3 €, pas d'avantage
+		expect(packNudge(0, packs)).toBeNull();
 	});
 });

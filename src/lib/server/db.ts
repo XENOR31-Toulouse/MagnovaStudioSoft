@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS products (
 	width_mm REAL NOT NULL CHECK (width_mm > 0),
 	height_mm REAL NOT NULL CHECK (height_mm > 0),
 	bleed_mm REAL NOT NULL DEFAULT 2 CHECK (bleed_mm >= 0),
-	shape TEXT NOT NULL DEFAULT 'square' CHECK (shape IN ('square', 'round', 'rect')),
+	shape TEXT NOT NULL DEFAULT 'square' CHECK (shape IN ('square', 'round', 'rect', 'heart')),
 	active INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS product_packs (
@@ -107,6 +107,7 @@ export function db() {
 		_db = new DatabaseSync(path.join(DATA_DIR, 'magnova.db'));
 		_db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
 		_db.exec(SCHEMA);
+		migrate(_db);
 		seed(_db);
 	}
 	return _db;
@@ -140,6 +141,32 @@ export function tx<T>(fn: () => T): T {
 	} catch (e) {
 		d.exec('ROLLBACK');
 		throw e;
+	}
+}
+
+/** Mises à jour de schéma des bases déjà créées (PRAGMA user_version). */
+function migrate(d: DatabaseSync) {
+	const { user_version } = d.prepare('PRAGMA user_version').get() as { user_version: number };
+	if (user_version < 1) {
+		// v1 : forme « cœur ». SQLite ne modifie pas un CHECK : on reconstruit la table products.
+		const { sql } = d.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'products'").get() as { sql: string };
+		if (!sql.includes("'heart'")) {
+			d.exec('PRAGMA foreign_keys = OFF');
+			try {
+				d.exec(`BEGIN;
+					${sql.replace(/CREATE TABLE "?products"?/, 'CREATE TABLE products_v1').replace("'rect')", "'rect', 'heart')")};
+					INSERT INTO products_v1 SELECT * FROM products;
+					DROP TABLE products;
+					ALTER TABLE products_v1 RENAME TO products;
+					COMMIT;`);
+			} catch (e) {
+				d.exec('ROLLBACK');
+				throw e;
+			} finally {
+				d.exec('PRAGMA foreign_keys = ON');
+			}
+		}
+		d.exec('PRAGMA user_version = 1');
 	}
 }
 

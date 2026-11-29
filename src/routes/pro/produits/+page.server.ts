@@ -30,7 +30,7 @@ function readProduct(f: FormData) {
 	if (!name) return 'Nom obligatoire.';
 	if (!(width > 0 && height > 0 && width <= 200 && height <= 287)) return 'Dimensions invalides.';
 	if (!(bleed >= 0 && bleed <= 10)) return 'Fond perdu invalide.';
-	if (!['square', 'round', 'rect'].includes(shape)) return 'Forme invalide.';
+	if (!['square', 'round', 'rect', 'heart'].includes(shape)) return 'Forme invalide.';
 	return { name, width, height, bleed, shape };
 }
 

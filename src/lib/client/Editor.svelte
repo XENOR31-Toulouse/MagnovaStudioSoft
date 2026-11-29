@@ -10,17 +10,31 @@
 		type Crop,
 		type Rotation
 	} from './photo';
+	import type { Shape } from '#lib/types.ts';
 
 	type Props = {
 		file: Blob;
 		crop: Crop;
 		target: { w: number; h: number };
 		bleedRatio: { x: number; y: number }; // part du fond perdu sur chaque bord (0..0,5)
-		shape: 'square' | 'round' | 'rect';
+		shape: Shape;
 		onDone: (crop: Crop) => void;
+		onDuplicate?: () => void;
 		onCancel: () => void;
 	};
-	let { file, crop: initial, target, bleedRatio, shape, onDone, onCancel }: Props = $props();
+	let { file, crop: initial, target, bleedRatio, shape, onDone, onDuplicate, onCancel }: Props = $props();
+
+	const HEART = new Path2D(
+		'M50 92C22 72 0 52 0 29 0 12 12 0 28 0c10 0 18 5 22 14C54 5 62 0 72 0c16 0 28 12 28 29 0 23-22 43-50 63Z'
+	);
+	/** Contour de coupe du magnet dans le rectangle (x, y, w, h). */
+	function cutPath(x: number, y: number, w: number, h: number) {
+		const p = new Path2D();
+		if (shape === 'round') p.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+		else if (shape === 'heart') p.addPath(HEART, new DOMMatrix().translate(x, y).scale(w / 100, h / 92));
+		else p.rect(x, y, w, h);
+		return p;
+	}
 
 	const aspect = $derived(target.w / target.h);
 	// svelte-ignore state_referenced_locally
@@ -78,26 +92,16 @@
 		// Fond perdu : la bande grisée sera coupée.
 		const bx = bleedRatio.x * canvas.width;
 		const by = bleedRatio.y * canvas.height;
-		ctx.fillStyle = 'rgb(0 0 0 / 0.45)';
-		if (shape === 'round') {
-			ctx.beginPath();
-			ctx.rect(0, 0, canvas.width, canvas.height);
-			ctx.ellipse(canvas.width / 2, canvas.height / 2, canvas.width / 2 - bx, canvas.height / 2 - by, 0, 0, Math.PI * 2);
-			ctx.fill('evenodd');
-		} else {
-			ctx.fillRect(0, 0, canvas.width, by);
-			ctx.fillRect(0, canvas.height - by, canvas.width, by);
-			ctx.fillRect(0, by, bx, canvas.height - 2 * by);
-			ctx.fillRect(canvas.width - bx, by, bx, canvas.height - 2 * by);
-		}
+		const cut = cutPath(bx, by, canvas.width - 2 * bx, canvas.height - 2 * by);
+		const outside = new Path2D();
+		outside.rect(0, 0, canvas.width, canvas.height);
+		outside.addPath(cut);
+		ctx.fillStyle = 'rgb(56 39 41 / 0.5)';
+		ctx.fill(outside, 'evenodd');
 		ctx.setLineDash([6 * dpr, 4 * dpr]);
-		ctx.strokeStyle = 'rgb(255 255 255 / 0.9)';
+		ctx.strokeStyle = 'rgb(255 255 255 / 0.95)';
 		ctx.lineWidth = 1.5 * dpr;
-		ctx.beginPath();
-		if (shape === 'round')
-			ctx.ellipse(canvas.width / 2, canvas.height / 2, canvas.width / 2 - bx, canvas.height / 2 - by, 0, 0, Math.PI * 2);
-		else ctx.rect(bx, by, canvas.width - 2 * bx, canvas.height - 2 * by);
-		ctx.stroke();
+		ctx.stroke(cut);
 	});
 
 	function update(next: Partial<Crop>) {
@@ -168,24 +172,27 @@
 				{#if !src}<p class="muted loading">Chargement…</p>{/if}
 			{/if}
 		</div>
-		<p class="muted hint">Glisse pour déplacer, pince ou utilise le curseur pour zoomer. La bande grisée sera coupée.</p>
+		<p class="muted hint">Glisse pour déplacer, pince ou utilise le curseur pour zoomer. La zone assombrie sera coupée.</p>
 		{#if dpi < BLUR_DPI}
 			<p class="warn">⚠️ Photo un peu floue à cette taille : zoome moins ou choisis une autre photo.</p>
 		{/if}
-		<div class="row">
+		<input
+			type="range"
+			min="1"
+			max={MAX_ZOOM}
+			step="0.01"
+			value={crop.zoom}
+			oninput={(e) => update({ zoom: Number(e.currentTarget.value) })}
+			aria-label="Zoom"
+			class="zoom"
+		/>
+		<div class="row tools">
 			<button type="button" onclick={rotate} aria-label="Tourner de 90°">↻ Tourner</button>
-			<input
-				type="range"
-				min="1"
-				max={MAX_ZOOM}
-				step="0.01"
-				value={crop.zoom}
-				oninput={(e) => update({ zoom: Number(e.currentTarget.value) })}
-				aria-label="Zoom"
-				style="flex: 1; min-width: 120px"
-			/>
+			{#if onDuplicate}
+				<button type="button" onclick={onDuplicate} title="Une deuxième version de la même photo, avec un autre cadrage">⧉ Dupliquer</button>
+			{/if}
 		</div>
-		<div class="row" style="justify-content: flex-end">
+		<div class="row actions">
 			<button type="button" onclick={onCancel}>Annuler</button>
 			<button type="button" class="primary" disabled={!src} onclick={() => onDone(crop)}>Valider</button>
 		</div>
@@ -197,7 +204,7 @@
 		position: fixed;
 		inset: 0;
 		z-index: 50;
-		background: rgb(20 16 12 / 0.85);
+		background: rgb(56 39 41 / 0.82);
 		display: grid;
 		place-items: center;
 		padding: 12px;
@@ -213,7 +220,7 @@
 		display: grid;
 		place-items: center;
 		min-height: 200px;
-		background: #2a241e;
+		background: var(--ink);
 		border-radius: 10px;
 		overflow: hidden;
 	}
@@ -229,6 +236,19 @@
 	.hint {
 		font-size: 0.85rem;
 		margin: 8px 0 0;
+	}
+	.zoom {
+		accent-color: var(--accent);
+		min-height: 32px;
+	}
+	.tools button {
+		flex: 1;
+	}
+	.actions button {
+		flex: 1;
+	}
+	.actions .primary {
+		flex: 2;
 	}
 	.warn {
 		color: var(--warn);
