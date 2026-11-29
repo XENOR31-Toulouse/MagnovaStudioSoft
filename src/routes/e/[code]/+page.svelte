@@ -68,10 +68,17 @@
 	const total = $derived(lines.reduce((s, l) => s + (l.best?.cents ?? 0), 0));
 	const count = $derived(lines.reduce((s, l) => s + l.n, 0));
 	const valid = $derived(lines.length > 0 && lines.every((l) => l.best));
-	const nudge = $derived.by(() => {
-		const n = items.filter((i) => i.productId === productId).reduce((s, i) => s + i.copies, 0);
-		return packNudge(n, current.packs);
-	});
+	// Une commande peut mélanger les formats : les photos sont groupées par format, chacun avec son prix.
+	const groups = $derived(
+		products
+			.filter((p) => p.id === productId || items.some((i) => i.productId === p.id))
+			.map((p) => {
+				const list = items.filter((i) => i.productId === p.id);
+				const line = lines.find((l) => l.p.id === p.id);
+				return { p, list, line, nudge: packNudge(line?.n ?? 0, p.packs) };
+			})
+	);
+	const countFor = (pid: number) => items.filter((i) => i.productId === pid).reduce((s, i) => s + i.copies, 0);
 	const payText = $derived(
 		event.payment.includes('sumup') && event.payment.includes('cash')
 			? 'Espèces ou carte, au stand'
@@ -254,6 +261,7 @@
 								<span class="from">dès {euros(fromPrice(p))}</span>
 							</span>
 							{#if p.id === productId}<span class="tick" aria-hidden="true">✓</span>{/if}
+							{#if countFor(p.id)}<span class="count">{countFor(p.id)} dans ta commande</span>{/if}
 						</button>
 					{/each}
 				</div>
@@ -261,53 +269,67 @@
 			</section>
 		{:else if step === 'photos'}
 			<section class="stack">
-				<div class="row between">
-					<h1 class="title">
-						{#if steps[0] === 'format'}<button type="button" class="back" onclick={() => (step = 'format')} aria-label="Retour aux formats">‹</button>{/if}
-						{SHAPE_LABEL[current.shape]} <span class="muted">{dims(current)}</span>
-					</h1>
-					{#if steps[0] === 'format'}<button type="button" class="link" onclick={() => (step = 'format')}>Changer</button>{/if}
-				</div>
+				<h1 class="title">
+					{#if steps[0] === 'format'}<button type="button" class="back" onclick={() => (step = 'format')} aria-label="Retour aux formats">‹</button>{/if}
+					Tes photos
+				</h1>
 				{#if steps[0] !== 'format' && event.welcome}<p class="muted welcome">{event.welcome}</p>{/if}
 
-				{#if nudge}
-					<div class="nudge">
-						<div>
-							<strong>1 photo de plus = seulement +{euros(nudge.extra)}</strong>
-							<span>{nudge.count} magnets pour {euros(nudge.total)} au lieu de {euros(nudge.without)}</span>
+				{#each groups as g (g.p.id)}
+					<div class="group">
+						<div class="ghead">
+							<h2>{SHAPE_LABEL[g.p.shape]} <span class="muted">{dims(g.p)}</span></h2>
+							{#if g.line}
+								<span class="gsum">{g.line.n} magnet{g.line.n > 1 ? 's' : ''}{g.line.best ? ` · ${euros(g.line.best.cents)}` : ''}</span>
+							{/if}
 						</div>
-						<button type="button" class="primary" onclick={() => picker?.click()}>+ Photo</button>
-					</div>
-				{/if}
 
-				<ul class="photos">
-					{#each items as item (item.key)}
-						{@const p = product(item.productId)}
-						{@const s = previewSize(p, 118)}
-						<li>
-							<button type="button" class="stage" onclick={() => (editing = item)} aria-label="Recadrer cette photo">
-								<Magnet shape={p.shape} w={s.w} h={s.h} src={item.thumb} trim={trimOf(p)} />
-								<span class="edit" aria-hidden="true">✎</span>
-								{#if item.dpi < BLUR_DPI}<span class="blur">Un peu floue</span>{/if}
-								{#if p.id !== productId}<span class="other">{SHAPE_LABEL[p.shape]}</span>{/if}
-							</button>
-							<div class="qty">
-								<button type="button" onclick={() => less(item)} aria-label={item.copies > 1 ? 'Un exemplaire de moins' : 'Retirer la photo'}>
-									{item.copies > 1 ? '−' : '🗑'}
-								</button>
-								<span>× {item.copies}</span>
-								<button type="button" onclick={() => item.copies++} aria-label="Un exemplaire de plus">+</button>
+						{#if g.nudge}
+							<div class="nudge">
+								<div>
+									<strong>1 photo de plus = seulement +{euros(g.nudge.extra)}</strong>
+									<span>{g.nudge.count} magnets pour {euros(g.nudge.total)} au lieu de {euros(g.nudge.without)}</span>
+								</div>
+								<button type="button" class="primary" onclick={() => { productId = g.p.id; picker?.click(); }}>+ Photo</button>
 							</div>
-						</li>
-					{/each}
-					<li class="add" class:alone={!items.length}>
-						<button type="button" onclick={() => picker?.click()} disabled={!!busy}>
-							<span class="plus">+</span>
-							<strong>{items.length ? 'Ajouter des photos' : 'Ajoute tes photos'}</strong>
-							<span class="muted small">appareil photo ou galerie</span>
-						</button>
-					</li>
-				</ul>
+						{/if}
+
+						<ul class="photos">
+							{#each g.list as item (item.key)}
+								{@const s = previewSize(g.p, 118)}
+								<li>
+									<button type="button" class="stage" onclick={() => (editing = item)} aria-label="Recadrer cette photo">
+										<Magnet shape={g.p.shape} w={s.w} h={s.h} src={item.thumb} trim={trimOf(g.p)} />
+										<span class="edit" aria-hidden="true">✎</span>
+										{#if item.dpi < BLUR_DPI}<span class="blur">Un peu floue</span>{/if}
+									</button>
+									<div class="qty">
+										<button type="button" onclick={() => less(item)} aria-label={item.copies > 1 ? 'Un exemplaire de moins' : 'Retirer la photo'}>
+											{item.copies > 1 ? '−' : '🗑'}
+										</button>
+										<span>× {item.copies}</span>
+										<button type="button" onclick={() => item.copies++} aria-label="Un exemplaire de plus">+</button>
+									</div>
+								</li>
+							{/each}
+							<li class="add" class:alone={!g.list.length}>
+								<button type="button" onclick={() => { productId = g.p.id; picker?.click(); }} disabled={!!busy}>
+									<span class="plus">+</span>
+									<strong>{g.list.length ? 'Ajouter des photos' : 'Ajoute tes photos'}</strong>
+									<span class="muted small">{SHAPE_LABEL[g.p.shape].toLowerCase()} {dims(g.p)} · appareil ou galerie</span>
+								</button>
+							</li>
+						</ul>
+						{#if g.line?.missing}<p class="warn small">Encore {g.line.missing} photo{g.line.missing > 1 ? 's' : ''} pour compléter un pack.</p>{/if}
+					</div>
+				{/each}
+
+				{#if steps[0] === 'format'}
+					<button type="button" class="another" onclick={() => (step = 'format')}>
+						<span class="plus">+</span> Ajouter un autre format
+						<span class="muted small">rond, cœur, rectangle… dans la même commande</span>
+					</button>
+				{/if}
 				{#if busy}<p class="muted" aria-live="polite">{busy}</p>{/if}
 				{#if error}<p class="error">{error}</p>{/if}
 			</section>
@@ -355,16 +377,18 @@
 	<div class="bar">
 		{#if step === 'format'}
 			<p class="muted small center">{packText(current)}</p>
-			<button class="primary big wide" onclick={() => (items.length ? (step = 'photos') : picker?.click())}>
-				{items.length ? 'Continuer avec mes photos' : 'Ajouter mes photos'}
-			</button>
+			{#if countFor(productId)}
+				<button class="primary big wide" onclick={() => (step = 'photos')}>Voir mes photos</button>
+			{:else}
+				<button class="primary big wide" onclick={() => picker?.click()}>
+					Ajouter des photos · {SHAPE_LABEL[current.shape].toLowerCase()} {dims(current)}
+				</button>
+			{/if}
 		{:else}
 			<div class="sum">
 				<span class="muted small">{count} magnet{count > 1 ? 's' : ''}</span>
 				<strong class="serif">{euros(total)}</strong>
-				{#each lines.filter((l) => l.missing) as l (l.p.id)}
-					<small class="warn">Encore {l.missing} {SHAPE_LABEL[l.p.shape].toLowerCase()} pour un pack</small>
-				{/each}
+				{#if lines.some((l) => l.missing)}<small class="warn">Un pack est incomplet</small>{/if}
 			</div>
 			<button class="primary big" disabled={!valid || !!busy} onclick={() => (step = 'recap')}>Continuer</button>
 		{/if}
@@ -440,9 +464,6 @@
 		font-size: 1.35rem;
 		margin: 0;
 	}
-	.title .muted {
-		font: 400 0.8rem var(--sans);
-	}
 	.back {
 		min-height: 0;
 		padding: 0 6px 0 0;
@@ -450,19 +471,6 @@
 		background: none;
 		font: 400 1.8rem/1 var(--serif);
 		color: var(--ink);
-	}
-	.link {
-		min-height: 0;
-		padding: 0;
-		border: 0;
-		background: none;
-		color: var(--accent);
-		font-weight: 500;
-		font-size: 0.85rem;
-	}
-	.between {
-		justify-content: space-between;
-		flex-wrap: nowrap;
 	}
 	.previous {
 		font-size: 0.85rem;
@@ -563,6 +571,58 @@
 		text-align: center;
 		margin: 0 0 8px;
 	}
+	.group {
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+		padding-bottom: 8px;
+	}
+	.group + .group {
+		padding-top: 16px;
+		border-top: 1px solid var(--line);
+	}
+	.ghead {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 12px;
+	}
+	.ghead h2 {
+		font-size: 1.2rem;
+		margin: 0;
+	}
+	.ghead h2 .muted {
+		font: 400 0.78rem var(--sans);
+	}
+	.gsum {
+		font-size: 0.85rem;
+		font-weight: 600;
+		white-space: nowrap;
+	}
+	.another {
+		flex-direction: column;
+		gap: 2px;
+		width: 100%;
+		min-height: 72px;
+		border: 1px dashed var(--accent);
+		background: var(--accent-soft);
+		color: var(--accent);
+		border-radius: var(--radius);
+	}
+	.another .plus {
+		font-size: 1.4rem;
+	}
+	.count {
+		position: absolute;
+		top: 10px;
+		left: 10px;
+		padding: 3px 9px;
+		border-radius: 999px;
+		background: var(--surface);
+		color: var(--accent);
+		font-size: 0.68rem;
+		font-weight: 600;
+	}
 	.nudge {
 		display: flex;
 		align-items: center;
@@ -622,8 +682,7 @@
 		border: 1px solid var(--line);
 		font-size: 0.95rem;
 	}
-	.blur,
-	.other {
+	.blur {
 		position: absolute;
 		top: 12px;
 		left: 10px;
@@ -633,12 +692,6 @@
 		font-weight: 600;
 		background: var(--warn-soft);
 		color: var(--warn);
-	}
-	.other {
-		top: auto;
-		bottom: 8px;
-		background: #fff;
-		color: var(--muted);
 	}
 	.qty {
 		display: flex;

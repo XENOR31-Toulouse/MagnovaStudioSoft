@@ -11,12 +11,13 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = ({ params, depends }) => {
 	depends('app:orders');
 	const id = Number(params.id);
-	const orders = all<Order & { sheet_id: number | null; sheet_status: string | null; printed_at: number | null; ready_sheet: number | null }>(
+	const orders = all<Order & { sheet_id: number | null; sheet_status: string | null; printed_at: number | null; ready_sheet: number | null; sheet_list: string | null }>(
 		`SELECT o.*,
 		   (SELECT MAX(ss.sheet_id) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id WHERE oi.order_id = o.id) AS sheet_id,
 		   (SELECT s.status FROM sheets s WHERE s.id = (SELECT MAX(ss.sheet_id) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id WHERE oi.order_id = o.id)) AS sheet_status,
 		   (SELECT MAX(s.printed_at) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id JOIN sheets s ON s.id = ss.sheet_id WHERE oi.order_id = o.id) AS printed_at,
-		   (SELECT MIN(s.id) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id JOIN sheets s ON s.id = ss.sheet_id WHERE oi.order_id = o.id AND s.status = 'ready') AS ready_sheet
+		   (SELECT MIN(s.id) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id JOIN sheets s ON s.id = ss.sheet_id WHERE oi.order_id = o.id AND s.status = 'ready') AS ready_sheet,
+		   (SELECT GROUP_CONCAT(x, ',') FROM (SELECT DISTINCT s.id || ':' || s.status AS x FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id JOIN sheets s ON s.id = ss.sheet_id WHERE oi.order_id = o.id ORDER BY s.id)) AS sheet_list
 		 FROM orders o WHERE o.event_id = ? ORDER BY o.number`,
 		id
 	);
@@ -66,7 +67,12 @@ export const load: PageServerLoad = ({ params, depends }) => {
 		filling,
 		orders: orders.map((o) => {
 			const mine = items.filter((i) => i.order_id === o.id);
-			return { ...o, magnets: mine.reduce((s, i) => s + i.copies, 0), photos: mine.map(photo) };
+			// Une planche par format : une commande multi-formats en a plusieurs.
+			const sheets = (o.sheet_list ?? '').split(',').filter(Boolean).map((x) => {
+				const [id, status] = x.split(':');
+				return { id: Number(id), status };
+			});
+			return { ...o, sheets, magnets: mine.reduce((s, i) => s + i.copies, 0), photos: mine.map(photo) };
 		})
 	};
 };

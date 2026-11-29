@@ -120,7 +120,8 @@
 		</button>
 		{#if col === 'print'}
 			<p class="state">
-				{o.ready_sheet ? `Planche n° ${o.ready_sheet} · à l’imprimante` : `Planche n° ${o.sheet_id} · en remplissage`}
+				{o.sheets.length > 1 ? 'Planches' : 'Planche'}
+				{o.sheets.map((sh) => `n° ${sh.id} ${sh.status === 'ready' ? '(à l’imprimante)' : sh.status === 'printed' ? '(imprimée)' : '(en remplissage)'}`).join(', ')}
 				{#if o.payment_method}· {PAYMENT_LABEL[o.payment_method]}{/if}
 			</p>
 		{/if}

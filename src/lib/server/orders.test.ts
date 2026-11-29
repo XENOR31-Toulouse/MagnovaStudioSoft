@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import sharp from 'sharp';
+import { bestPrice } from '../pricing';
 
 // Base de données jetable : DATA_DIR doit être fixé avant le premier import du serveur.
 process.env.DATA_DIR = mkdtempSync(path.join(os.tmpdir(), 'magnova-test-'));
@@ -111,5 +112,46 @@ describe('commande → paiement → planche', () => {
 		orders.markSheetPrintedByHand(sheet.id);
 		expect(get<{ status: string }>('SELECT status FROM orders WHERE id = ?', o.id)!.status).toBe('printed');
 		expect(() => orders.markSheetPrintedByHand(sheet.id)).toThrow(/n’attend pas/);
+	});
+
+	it('accepte plusieurs formats dans une même commande : prix par format, une planche par format', async () => {
+		const ev = getEvent(eventId)!;
+		const round = get<{ id: number }>("SELECT id FROM products WHERE shape = 'round' ORDER BY id LIMIT 1")!.id;
+		const upload = async (pid: number) => {
+			const id = randomUUID();
+			const file = orders.uploadPath(eventId, pid, id);
+			mkdirSync(path.dirname(file), { recursive: true });
+			await sharp({ create: { width: 600, height: 600, channels: 3, background: '#4060a0' } }).jpeg().toFile(file);
+			return id;
+		};
+		const o = orders.createOrder(ev, {
+			firstName: 'Mix',
+			items: [
+				{ upload: await upload(productId), productId, copies: 2 },
+				{ upload: await upload(round), productId: round, copies: 1 }
+			]
+		});
+		const priceOf = (pid: number, n: number) =>
+			bestPrice(n, all<{ quantity: number; price_cents: number }>(
+				'SELECT pp.quantity, ep.price_cents FROM event_products ep JOIN product_packs pp ON pp.id = ep.pack_id WHERE ep.event_id = ? AND pp.product_id = ?',
+				eventId,
+				pid
+			))!.cents;
+		const row = get<{ total_cents: number }>('SELECT total_cents FROM orders WHERE id = ?', o.id)!;
+		expect(row.total_cents).toBe(priceOf(productId, 2) + priceOf(round, 1));
+
+		await orders.payOrder(o.id, 'cash');
+		await orders.printNow(eventId);
+		const sheets = all<{ id: number; product_id: number }>(
+			`SELECT DISTINCT s.id, s.product_id FROM sheets s JOIN sheet_slots ss ON ss.sheet_id = s.id
+			 JOIN order_items oi ON oi.id = ss.order_item_id WHERE oi.order_id = ? ORDER BY s.id`,
+			o.id
+		);
+		expect(new Set(sheets.map((s) => s.product_id))).toEqual(new Set([productId, round]));
+		// « Imprimée » seulement quand toutes ses planches sont sorties.
+		orders.markSheetPrintedByHand(sheets[0].id);
+		expect(get<{ status: string }>('SELECT status FROM orders WHERE id = ?', o.id)!.status).toBe('printing');
+		orders.markSheetPrintedByHand(sheets[1].id);
+		expect(get<{ status: string }>('SELECT status FROM orders WHERE id = ?', o.id)!.status).toBe('printed');
 	});
 });
