@@ -1,0 +1,11 @@
+# HTTPS automatique (obligatoire pour l'appareil photo sur téléphone).
+{$DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 12MB
+	}
+	reverse_proxy app:3000 {
+		# Pas de mise en tampon : le flux SSE des commandes en direct passe tout de suite.
+		flush_interval -1
+	}
+}

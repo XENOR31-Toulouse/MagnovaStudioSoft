@@ -1,0 +1,156 @@
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import fs from 'node:fs';
+import path from 'node:path';
+
+// En dev, charge .env (en prod, Docker passe les variables).
+try {
+	process.loadEnvFile();
+} catch {
+	/* pas de .env */
+}
+
+export const DATA_DIR = path.resolve(process.env.DATA_DIR ?? 'data');
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS settings (
+	key TEXT PRIMARY KEY,
+	value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS products (
+	id INTEGER PRIMARY KEY,
+	name TEXT NOT NULL,
+	width_mm REAL NOT NULL CHECK (width_mm > 0),
+	height_mm REAL NOT NULL CHECK (height_mm > 0),
+	bleed_mm REAL NOT NULL DEFAULT 2 CHECK (bleed_mm >= 0),
+	shape TEXT NOT NULL DEFAULT 'square' CHECK (shape IN ('square', 'round', 'rect')),
+	active INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS product_packs (
+	id INTEGER PRIMARY KEY,
+	product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+	quantity INTEGER NOT NULL CHECK (quantity > 0),
+	price_cents INTEGER NOT NULL CHECK (price_cents >= 0)
+);
+CREATE TABLE IF NOT EXISTS events (
+	id INTEGER PRIMARY KEY,
+	name TEXT NOT NULL,
+	date TEXT NOT NULL,
+	code TEXT NOT NULL UNIQUE,
+	status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'open', 'closed')),
+	welcome TEXT NOT NULL DEFAULT '',
+	payment_methods TEXT NOT NULL DEFAULT 'cash,sumup',
+	print_mode TEXT NOT NULL DEFAULT 'delay' CHECK (print_mode IN ('full', 'delay', 'immediate')),
+	print_delay_min INTEGER NOT NULL DEFAULT 10,
+	created_at INTEGER NOT NULL,
+	closed_at INTEGER,
+	purged_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS event_products (
+	event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+	pack_id INTEGER NOT NULL REFERENCES product_packs(id) ON DELETE CASCADE,
+	price_cents INTEGER NOT NULL CHECK (price_cents >= 0),
+	PRIMARY KEY (event_id, pack_id)
+);
+CREATE TABLE IF NOT EXISTS orders (
+	id INTEGER PRIMARY KEY,
+	event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+	number INTEGER NOT NULL,
+	token TEXT NOT NULL UNIQUE,
+	first_name TEXT NOT NULL,
+	email TEXT,
+	total_cents INTEGER NOT NULL,
+	status TEXT NOT NULL DEFAULT 'pending'
+		CHECK (status IN ('pending', 'paid', 'printing', 'printed', 'delivered', 'cancelled')),
+	payment_method TEXT CHECK (payment_method IN ('cash', 'sumup', 'stripe')),
+	created_at INTEGER NOT NULL,
+	paid_at INTEGER,
+	delivered_at INTEGER,
+	UNIQUE (event_id, number)
+);
+CREATE TABLE IF NOT EXISTS order_items (
+	id INTEGER PRIMARY KEY,
+	order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+	product_id INTEGER NOT NULL REFERENCES products(id),
+	image TEXT NOT NULL,
+	copies INTEGER NOT NULL CHECK (copies > 0)
+);
+CREATE TABLE IF NOT EXISTS sheets (
+	id INTEGER PRIMARY KEY,
+	event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+	product_id INTEGER NOT NULL REFERENCES products(id),
+	status TEXT NOT NULL DEFAULT 'filling' CHECK (status IN ('filling', 'ready', 'printed')),
+	capacity INTEGER NOT NULL,
+	pdf_path TEXT,
+	created_at INTEGER NOT NULL,
+	first_paid_at INTEGER,
+	print_requested_at INTEGER,
+	printed_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS sheet_slots (
+	sheet_id INTEGER NOT NULL REFERENCES sheets(id) ON DELETE CASCADE,
+	position INTEGER NOT NULL,
+	order_item_id INTEGER NOT NULL REFERENCES order_items(id) ON DELETE CASCADE,
+	PRIMARY KEY (sheet_id, position)
+);
+CREATE INDEX IF NOT EXISTS orders_event ON orders(event_id, status);
+CREATE INDEX IF NOT EXISTS items_order ON order_items(order_id);
+CREATE INDEX IF NOT EXISTS sheets_event ON sheets(event_id, product_id, status);
+CREATE INDEX IF NOT EXISTS slots_item ON sheet_slots(order_item_id);
+`;
+
+let _db: DatabaseSync | undefined;
+
+/** Ouverture paresseuse : rien n'est créé tant que le serveur ne sert pas de requête (utile au build). */
+export function db() {
+	if (!_db) {
+		fs.mkdirSync(DATA_DIR, { recursive: true });
+		_db = new DatabaseSync(path.join(DATA_DIR, 'magnova.db'));
+		_db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+		_db.exec(SCHEMA);
+		seed(_db);
+	}
+	return _db;
+}
+
+export function all<T>(sql: string, ...params: SQLInputValue[]): T[] {
+	return db()
+		.prepare(sql)
+		.all(...params)
+		.map((r) => ({ ...r }) as T);
+}
+
+export function get<T>(sql: string, ...params: SQLInputValue[]): T | undefined {
+	const r = db().prepare(sql).get(...params);
+	return r ? ({ ...r } as T) : undefined;
+}
+
+export function run(sql: string, ...params: SQLInputValue[]) {
+	const r = db().prepare(sql).run(...params);
+	return { changes: Number(r.changes), id: Number(r.lastInsertRowid) };
+}
+
+/** Transaction synchronue : tout ou rien. */
+export function tx<T>(fn: () => T): T {
+	const d = db();
+	d.exec('BEGIN IMMEDIATE');
+	try {
+		const out = fn();
+		d.exec('COMMIT');
+		return out;
+	} catch (e) {
+		d.exec('ROLLBACK');
+		throw e;
+	}
+}
+
+/** Un format d'exemple au premier lancement (dimensions à remplacer par les vraies). */
+function seed(d: DatabaseSync) {
+	const n = d.prepare('SELECT COUNT(*) AS n FROM products').get() as { n: number };
+	if (n.n > 0) return;
+	const p = d
+		.prepare("INSERT INTO products (name, width_mm, height_mm, bleed_mm, shape) VALUES (?, 50, 50, 2, 'square')")
+		.run('Magnet carré 50 × 50');
+	const add = d.prepare('INSERT INTO product_packs (product_id, quantity, price_cents) VALUES (?, ?, ?)');
+	add.run(p.lastInsertRowid, 1, 300);
+	add.run(p.lastInsertRowid, 2, 500);
+}

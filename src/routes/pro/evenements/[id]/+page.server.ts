@@ -1,0 +1,91 @@
+import { fail, redirect } from '@sveltejs/kit';
+import { all, get, run, tx } from '#lib/server/db.ts';
+import { duplicateEvent } from '#lib/server/catalog.ts';
+import { parseEuros, publicUrl } from '#lib/server/files.ts';
+import type { Actions, PageServerLoad } from './$types';
+
+export const load: PageServerLoad = async ({ params, url, parent }) => {
+	const id = Number(params.id);
+	const stats = get<{ orders: number; revenue: number; magnets: number; pending: number }>(
+		`SELECT
+		   COUNT(DISTINCT CASE WHEN o.status NOT IN ('pending', 'cancelled') THEN o.id END) AS orders,
+		   COUNT(DISTINCT CASE WHEN o.status = 'pending' THEN o.id END) AS pending,
+		   (SELECT COALESCE(SUM(total_cents), 0) FROM orders WHERE event_id = ? AND status NOT IN ('pending', 'cancelled')) AS revenue,
+		   COALESCE(SUM(CASE WHEN o.status NOT IN ('pending', 'cancelled') THEN oi.copies END), 0) AS magnets
+		 FROM orders o LEFT JOIN order_items oi ON oi.order_id = o.id WHERE o.event_id = ?`,
+		id,
+		id
+	)!;
+	const packs = all<{ pack_id: number; product: string; quantity: number; catalog_cents: number; price_cents: number | null }>(
+		`SELECT pp.id AS pack_id, p.name AS product, pp.quantity, pp.price_cents AS catalog_cents, ep.price_cents
+		 FROM product_packs pp JOIN products p ON p.id = pp.product_id
+		 LEFT JOIN event_products ep ON ep.pack_id = pp.id AND ep.event_id = ?
+		 WHERE p.active = 1 ORDER BY p.id, pp.quantity`,
+		id
+	);
+	const { event } = await parent();
+	return { stats, packs, clientUrl: `${publicUrl(url)}/e/${event.code}` };
+};
+
+export const actions: Actions = {
+	status: async ({ params, request }) => {
+		const status = String((await request.formData()).get('status'));
+		if (!['draft', 'open', 'closed'].includes(status)) return fail(400, { error: 'Statut invalide.' });
+		run(
+			'UPDATE events SET status = ?, closed_at = CASE WHEN ? = \'closed\' THEN ? ELSE NULL END WHERE id = ?',
+			status,
+			status,
+			Date.now(),
+			Number(params.id)
+		);
+	},
+
+	update: async ({ params, request }) => {
+		const f = await request.formData();
+		const name = String(f.get('name') ?? '').trim();
+		const date = String(f.get('date') ?? '');
+		const methods = ['cash', 'sumup'].filter((m) => f.get(`pay_${m}`));
+		const mode = String(f.get('print_mode'));
+		const delay = Math.max(1, Math.min(120, Number(f.get('print_delay_min')) || 10));
+		if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return fail(400, { error: 'Nom et date obligatoires.' });
+		if (!methods.length) return fail(400, { error: 'Choisis au moins un moyen de paiement.' });
+		if (!['full', 'delay', 'immediate'].includes(mode)) return fail(400, { error: 'Mode d’impression invalide.' });
+		run(
+			'UPDATE events SET name = ?, date = ?, welcome = ?, payment_methods = ?, print_mode = ?, print_delay_min = ? WHERE id = ?',
+			name,
+			date,
+			String(f.get('welcome') ?? '').slice(0, 500),
+			methods.join(','),
+			mode,
+			delay,
+			Number(params.id)
+		);
+		return { saved: 'Réglages enregistrés.' };
+	},
+
+	prices: async ({ params, request }) => {
+		const f = await request.formData();
+		const id = Number(params.id);
+		const packIds = all<{ id: number }>('SELECT id FROM product_packs').map((r) => r.id);
+		const rows: [number, number][] = [];
+		for (const pid of packIds) {
+			if (!f.get(`on_${pid}`)) continue;
+			const cents = parseEuros(f.get(`price_${pid}`));
+			if (cents === null) return fail(400, { error: 'Un prix est invalide.' });
+			rows.push([pid, cents]);
+		}
+		tx(() => {
+			run('DELETE FROM event_products WHERE event_id = ?', id);
+			for (const [pid, cents] of rows) run('INSERT INTO event_products (event_id, pack_id, price_cents) VALUES (?, ?, ?)', id, pid, cents);
+		});
+		return { saved: 'Prix enregistrés.' };
+	},
+
+	duplicate: async ({ params, request }) => {
+		const f = await request.formData();
+		const name = String(f.get('name') ?? '').trim();
+		const date = String(f.get('date') ?? '');
+		if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return fail(400, { error: 'Nom et date obligatoires.' });
+		redirect(303, `/pro/evenements/${duplicateEvent(Number(params.id), name, date)}`);
+	}
+};

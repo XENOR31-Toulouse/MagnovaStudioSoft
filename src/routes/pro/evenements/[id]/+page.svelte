@@ -1,0 +1,130 @@
+<script lang="ts">
+	import { enhance } from '$app/forms';
+	import { euros } from '#lib/pricing.ts';
+	import type { PageProps } from './$types';
+
+	let { data, form }: PageProps = $props();
+	const e = $derived(data.event);
+	const base = $derived(`/pro/evenements/${data.event.id}`);
+	const today = new Date().toISOString().slice(0, 10);
+	const cents = (c: number) => (c / 100).toFixed(2).replace('.', ',');
+</script>
+
+<svelte:head><title>{e.name} · Magnova pro</title></svelte:head>
+
+{#if form?.error}<p class="error">{form.error}</p>{/if}
+{#if form?.saved}<p style="color: var(--ok); font-weight: 600">{form.saved}</p>{/if}
+
+<section class="card row" style="justify-content: space-between">
+	<div class="stack" style="flex: 1; min-width: 240px">
+		<form method="POST" action="?/status" use:enhance class="row">
+			{#if e.status === 'draft'}
+				<button class="ok big" name="status" value="open">▶ Ouvrir les commandes</button>
+			{:else if e.status === 'open'}
+				<button class="big" name="status" value="closed" onclick={(ev) => !confirm('Terminer l’événement ? Les clients ne pourront plus commander.') && ev.preventDefault()}>■ Terminer l’événement</button>
+			{:else}
+				<button class="big" name="status" value="open">↺ Rouvrir</button>
+			{/if}
+		</form>
+		<div class="stats">
+			<div><strong>{data.stats.orders}</strong><span class="muted">commandes payées</span></div>
+			<div><strong>{euros(data.stats.revenue)}</strong><span class="muted">chiffre d’affaires</span></div>
+			<div><strong>{data.stats.magnets}</strong><span class="muted">magnets</span></div>
+			<div><strong>{data.stats.pending}</strong><span class="muted">à encaisser</span></div>
+		</div>
+		<p style="word-break: break-all"><a href={data.clientUrl} target="_blank">{data.clientUrl}</a></p>
+		<div class="row">
+			<a class="btn primary" href="{base}/affiche.pdf" target="_blank">Affiche A5 (PDF)</a>
+			<a class="btn" href="{base}/qr.png" download="qr-{e.code}.png">QR code (PNG)</a>
+		</div>
+		{#if e.purged_at}<p class="muted">Photos supprimées le {new Date(e.purged_at).toLocaleDateString('fr-FR')} (RGPD).</p>{/if}
+	</div>
+	<img src="{base}/qr.png" alt="QR code de l’événement" width="180" height="180" />
+</section>
+
+<form method="POST" action="?/update" class="card stack" use:enhance={() => ({ update }) => update({ reset: false })}>
+	<h2>Réglages de l’événement</h2>
+	<div class="row">
+		<label style="flex: 2; min-width: 200px">Nom <input name="name" value={e.name} required /></label>
+		<label style="flex: 1; min-width: 150px">Date <input type="date" name="date" value={e.date} required /></label>
+	</div>
+	<label>Message d’accueil <textarea name="welcome" rows="2" maxlength="500">{e.welcome}</textarea></label>
+	<fieldset class="row">
+		<legend>Paiements acceptés</legend>
+		<label><input type="checkbox" name="pay_cash" checked={e.payment_methods.includes('cash')} />Espèces</label>
+		<label><input type="checkbox" name="pay_sumup" checked={e.payment_methods.includes('sumup')} />SumUp</label>
+	</fieldset>
+	<div class="row">
+		<label style="flex: 2; min-width: 220px">
+			Lancement de l’impression
+			<select name="print_mode" value={e.print_mode}>
+				<option value="delay">Délai maximum (recommandé)</option>
+				<option value="full">Planche pleine seulement</option>
+				<option value="immediate">Immédiat, à chaque paiement</option>
+			</select>
+		</label>
+		<label style="flex: 1; min-width: 140px">Délai (minutes) <input type="number" name="print_delay_min" min="1" max="120" value={e.print_delay_min} /></label>
+	</div>
+	<p class="muted" style="margin: 0">Délai maximum : la planche part dès qu’elle est pleine, ou N minutes après la première commande payée.</p>
+	<div><button class="primary">Enregistrer</button></div>
+</form>
+
+<form method="POST" action="?/prices" class="card stack" use:enhance={() => ({ update }) => update({ reset: false })}>
+	<h2>Produits et prix sur cet événement</h2>
+	{#if data.packs.length}
+		<table>
+			<thead><tr><th>Proposé</th><th>Produit</th><th>Pack</th><th>Prix (€)</th></tr></thead>
+			<tbody>
+				{#each data.packs as p (p.pack_id)}
+					<tr>
+						<td><input type="checkbox" name="on_{p.pack_id}" checked={p.price_cents !== null} aria-label="Proposer ce pack" /></td>
+						<td>{p.product}</td>
+						<td>{p.quantity} magnet{p.quantity > 1 ? 's' : ''}</td>
+						<td><input name="price_{p.pack_id}" inputmode="decimal" value={cents(p.price_cents ?? p.catalog_cents)} style="max-width: 110px" /></td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+		<div><button class="primary">Enregistrer les prix</button></div>
+	{:else}
+		<p class="muted">Aucun produit actif. <a href="/pro/produits">Ajoute un format</a>.</p>
+	{/if}
+</form>
+
+<form method="POST" action="?/duplicate" class="card row" style="align-items: flex-end">
+	<label style="flex: 2; min-width: 200px">Dupliquer vers un nouvel événement <input name="name" required placeholder="Nom du nouvel événement" /></label>
+	<label style="flex: 1; min-width: 150px">Date <input type="date" name="date" required value={today} /></label>
+	<button>Dupliquer</button>
+</form>
+
+<style>
+	.stats {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+		gap: 8px;
+	}
+	.stats div {
+		display: flex;
+		flex-direction: column;
+		background: var(--bg);
+		border-radius: 10px;
+		padding: 10px 12px;
+	}
+	.stats strong {
+		font-size: 1.4rem;
+	}
+	fieldset {
+		border: 0;
+		padding: 0;
+		margin: 0;
+	}
+	legend {
+		font-weight: 600;
+		margin-bottom: 4px;
+	}
+	fieldset label {
+		font-weight: 400;
+		display: flex;
+		align-items: center;
+	}
+</style>

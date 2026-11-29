@@ -1,0 +1,92 @@
+import { randomInt } from 'node:crypto';
+import { all, get, run, tx } from './db';
+import type { EventRow, OfferProduct } from '#lib/types.ts';
+
+/** Produits et packs proposés sur un événement (seulement les produits actifs). */
+export function eventOffer(eventId: number): OfferProduct[] {
+	const rows = all<{
+		product_id: number;
+		name: string;
+		width_mm: number;
+		height_mm: number;
+		bleed_mm: number;
+		shape: OfferProduct['shape'];
+		pack_id: number;
+		quantity: number;
+		price_cents: number;
+	}>(
+		`SELECT p.id AS product_id, p.name, p.width_mm, p.height_mm, p.bleed_mm, p.shape,
+		        pp.id AS pack_id, pp.quantity, ep.price_cents
+		 FROM event_products ep
+		 JOIN product_packs pp ON pp.id = ep.pack_id
+		 JOIN products p ON p.id = pp.product_id
+		 WHERE ep.event_id = ? AND p.active = 1
+		 ORDER BY p.id, pp.quantity`,
+		eventId
+	);
+	const byId = new Map<number, OfferProduct>();
+	for (const r of rows) {
+		let p = byId.get(r.product_id);
+		if (!p) {
+			p = {
+				id: r.product_id,
+				name: r.name,
+				width_mm: r.width_mm,
+				height_mm: r.height_mm,
+				bleed_mm: r.bleed_mm,
+				shape: r.shape,
+				packs: []
+			};
+			byId.set(r.product_id, p);
+		}
+		p.packs.push({ pack_id: r.pack_id, quantity: r.quantity, price_cents: r.price_cents });
+	}
+	return [...byId.values()];
+}
+
+// Code d'URL non devinable : 10 caractères sans ambiguïté (≈ 50 bits).
+const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+const newCode = () => Array.from({ length: 10 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
+
+export const getEvent = (id: number) => get<EventRow>('SELECT * FROM events WHERE id = ?', id);
+export const getEventByCode = (code: string) => get<EventRow>('SELECT * FROM events WHERE code = ?', code);
+
+/** Nouvel événement, avec tous les packs des produits actifs au prix catalogue. */
+export function createEvent(name: string, date: string) {
+	return tx(() => {
+		const { id } = run(
+			'INSERT INTO events (name, date, code, created_at) VALUES (?, ?, ?, ?)',
+			name,
+			date,
+			newCode(),
+			Date.now()
+		);
+		run(
+			`INSERT INTO event_products (event_id, pack_id, price_cents)
+			 SELECT ?, pp.id, pp.price_cents FROM product_packs pp JOIN products p ON p.id = pp.product_id WHERE p.active = 1`,
+			id
+		);
+		return id;
+	});
+}
+
+/** Copie d'un événement (réglages et prix), sans les commandes. */
+export function duplicateEvent(sourceId: number, name: string, date: string) {
+	return tx(() => {
+		const { id } = run(
+			`INSERT INTO events (name, date, code, welcome, payment_methods, print_mode, print_delay_min, created_at)
+			 SELECT ?, ?, ?, welcome, payment_methods, print_mode, print_delay_min, ? FROM events WHERE id = ?`,
+			name,
+			date,
+			newCode(),
+			Date.now(),
+			sourceId
+		);
+		run(
+			'INSERT INTO event_products (event_id, pack_id, price_cents) SELECT ?, pack_id, price_cents FROM event_products WHERE event_id = ?',
+			id,
+			sourceId
+		);
+		return id;
+	});
+}

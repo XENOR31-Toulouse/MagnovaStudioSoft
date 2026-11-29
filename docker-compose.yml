@@ -1,0 +1,35 @@
+# Sur le VPS : copier .env.example en .env, remplir DOMAIN et ADMIN_PASSWORD, puis
+#   docker compose up -d --build
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD manquant dans .env}
+      PUBLIC_URL: https://${DOMAIN:?DOMAIN manquant dans .env}
+      # Derrière Caddy : vraie origine (formulaires) et vraie IP client (limites d'envoi).
+      ORIGIN: https://${DOMAIN}
+      ADDRESS_HEADER: X-Forwarded-For
+      XFF_DEPTH: 1
+    volumes:
+      - data:/data
+
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    depends_on: [app]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  data:
+  caddy_data:
+  caddy_config:

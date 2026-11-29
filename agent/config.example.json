@@ -1,0 +1,7 @@
+{
+	"server": "https://commande.magnova.fr",
+	"token": "copie-le-jeton-depuis-espace-pro-reglages",
+	"printer": "EPSON L8050 Series",
+	"sumatra": "C:\Program Files\SumatraPDF\SumatraPDF.exe",
+	"dryRun": false
+}

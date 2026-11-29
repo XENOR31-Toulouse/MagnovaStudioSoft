@@ -1,0 +1,304 @@
+import { randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { sheetLayout } from '#lib/layout.ts';
+import { bestPrice } from '#lib/pricing.ts';
+import type { EventRow, Order, PaymentMethod, Product, Sheet } from '#lib/types.ts';
+import { DATA_DIR, all, db, get, run, tx } from './db';
+import { eventOffer, getEvent } from './catalog';
+import { eventDir, toAbs, toRel } from './files';
+import { notify } from './bus';
+import { sheetPdf } from './pdf';
+import { getSettings } from './settings';
+
+export class OrderError extends Error {}
+
+export const UPLOAD_ID = /^[0-9a-f-]{36}$/;
+/** Fichier d'une photo envoyée : le produit est dans le nom, pour vérifier la commande. */
+export const uploadPath = (eventId: number, productId: number, uploadId: string) =>
+	path.join(eventDir(eventId), 'uploads', `${productId}_${uploadId}.jpg`);
+
+export type NewOrder = {
+	firstName: string;
+	email?: string | null;
+	items: { upload: string; productId: number; copies: number }[];
+};
+
+/** Calcule le total à partir des packs de l'événement ; c'est toujours le serveur qui fixe le prix. */
+export function priceItems(eventId: number, items: NewOrder['items']) {
+	const offer = eventOffer(eventId);
+	let total = 0;
+	const counts = new Map<number, number>();
+	for (const it of items) counts.set(it.productId, (counts.get(it.productId) ?? 0) + it.copies);
+	for (const [productId, n] of counts) {
+		const prod = offer.find((p) => p.id === productId);
+		if (!prod) throw new OrderError('Produit indisponible sur cet événement.');
+		const best = bestPrice(n, prod.packs);
+		if (!best) throw new OrderError(`Le nombre de magnets « ${prod.name} » ne correspond à aucun pack.`);
+		total += best.cents;
+	}
+	return total;
+}
+
+export function createOrder(event: EventRow, input: NewOrder) {
+	if (event.status !== 'open') throw new OrderError("Les commandes ne sont pas ouvertes pour l'instant.");
+	const firstName = input.firstName.trim().slice(0, 40);
+	if (!firstName) throw new OrderError('Le prénom est obligatoire.');
+	const email = input.email?.trim().slice(0, 120) || null;
+	if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new OrderError('Email invalide.');
+	if (!input.items.length) throw new OrderError('Ajoute au moins une photo.');
+	if (input.items.reduce((s, i) => s + i.copies, 0) > 200) throw new OrderError('Commande trop grande.');
+	for (const it of input.items) {
+		if (!UPLOAD_ID.test(it.upload) || !Number.isInteger(it.copies) || it.copies < 1 || it.copies > 50)
+			throw new OrderError('Photo invalide.');
+		if (!fs.existsSync(uploadPath(event.id, it.productId, it.upload)))
+			throw new OrderError('Une photo est introuvable, renvoie-la.');
+	}
+	const total = priceItems(event.id, input.items);
+	const order = tx(() => {
+		const { n } = get<{ n: number }>('SELECT COALESCE(MAX(number), 0) + 1 AS n FROM orders WHERE event_id = ?', event.id)!;
+		const token = randomBytes(16).toString('base64url');
+		const { id } = run(
+			'INSERT INTO orders (event_id, number, token, first_name, email, total_cents, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+			event.id,
+			n,
+			token,
+			firstName,
+			email,
+			total,
+			Date.now()
+		);
+		for (const it of input.items)
+			run(
+				'INSERT INTO order_items (order_id, product_id, image, copies) VALUES (?, ?, ?, ?)',
+				id,
+				it.productId,
+				toRel(uploadPath(event.id, it.productId, it.upload)),
+				it.copies
+			);
+		return { id, number: n, token };
+	});
+	notify({ eventId: event.id, kind: 'order_new' });
+	return order;
+}
+
+const getOrder = (id: number) => get<Order>('SELECT * FROM orders WHERE id = ?', id);
+
+/** Encaissement au stand : la commande part dans les planches. */
+export async function payOrder(orderId: number, method: PaymentMethod) {
+	const order = getOrder(orderId);
+	if (!order) throw new OrderError('Commande introuvable.');
+	if (order.status !== 'pending') throw new OrderError('Commande déjà payée ou annulée.');
+	const event = getEvent(order.event_id)!;
+	tx(() => {
+		run("UPDATE orders SET status = 'paid', payment_method = ?, paid_at = ? WHERE id = ?", method, Date.now(), orderId);
+		const touched = placeOrderOnSheets(orderId, event.id);
+		if (event.print_mode === 'immediate') markReady([...touched]);
+		refreshOrderStatuses(event.id);
+	});
+	await finalizeReadySheets();
+	notify({ eventId: event.id, kind: 'order' });
+}
+
+export function cancelOrder(orderId: number) {
+	const order = getOrder(orderId);
+	if (!order) throw new OrderError('Commande introuvable.');
+	if (order.status === 'cancelled' || order.status === 'delivered') return;
+	tx(() => {
+		const sent = get<{ n: number }>(
+			`SELECT COUNT(*) AS n FROM sheet_slots ss JOIN sheets s ON s.id = ss.sheet_id
+			 JOIN order_items oi ON oi.id = ss.order_item_id
+			 WHERE oi.order_id = ? AND s.status != 'filling'`,
+			orderId
+		)!.n;
+		if (sent > 0) throw new OrderError('Déjà envoyée à l’imprimante : annulation impossible.');
+		run('DELETE FROM sheet_slots WHERE order_item_id IN (SELECT id FROM order_items WHERE order_id = ?)', orderId);
+		run("UPDATE orders SET status = 'cancelled' WHERE id = ?", orderId);
+	});
+	notify({ eventId: order.event_id, kind: 'order' });
+}
+
+export function deliverOrder(orderId: number) {
+	const order = getOrder(orderId);
+	if (!order || !['paid', 'printing', 'printed'].includes(order.status))
+		throw new OrderError('Commande pas encore payée.');
+	run("UPDATE orders SET status = 'delivered', delivered_at = ? WHERE id = ?", Date.now(), orderId);
+	notify({ eventId: order.event_id, kind: 'order' });
+}
+
+/** Place chaque exemplaire dans la planche en cours de son format ; ouvre une planche si besoin. */
+function placeOrderOnSheets(orderId: number, eventId: number) {
+	const settings = getSettings();
+	const touched = new Set<number>();
+	const items = all<{ id: number; copies: number; product_id: number }>(
+		'SELECT id, copies, product_id FROM order_items WHERE order_id = ? ORDER BY id',
+		orderId
+	);
+	for (const item of items) {
+		for (let k = 0; k < item.copies; k++) {
+			let sheet = get<Sheet>(
+				"SELECT * FROM sheets WHERE event_id = ? AND product_id = ? AND status = 'filling' ORDER BY id LIMIT 1",
+				eventId,
+				item.product_id
+			);
+			if (!sheet) {
+				const product = get<Product>('SELECT * FROM products WHERE id = ?', item.product_id)!;
+				const capacity = sheetLayout(product, settings).capacity;
+				if (capacity < 1) throw new OrderError(`Le format « ${product.name} » ne tient pas sur une planche A4.`);
+				const { id } = run(
+					'INSERT INTO sheets (event_id, product_id, capacity, created_at) VALUES (?, ?, ?, ?)',
+					eventId,
+					item.product_id,
+					capacity,
+					Date.now()
+				);
+				sheet = get<Sheet>('SELECT * FROM sheets WHERE id = ?', id)!;
+			}
+			// Première case libre (une annulation peut laisser un trou).
+			const used = new Set(
+				all<{ position: number }>('SELECT position FROM sheet_slots WHERE sheet_id = ?', sheet.id).map((r) => r.position)
+			);
+			let pos = 0;
+			while (used.has(pos)) pos++;
+			run('INSERT INTO sheet_slots (sheet_id, position, order_item_id) VALUES (?, ?, ?)', sheet.id, pos, item.id);
+			run('UPDATE sheets SET first_paid_at = COALESCE(first_paid_at, ?) WHERE id = ?', Date.now(), sheet.id);
+			touched.add(sheet.id);
+			if (used.size + 1 >= sheet.capacity) markReady([sheet.id]);
+		}
+	}
+	return touched;
+}
+
+/** Planche prête à imprimer : le PDF est généré juste après (finalizeReadySheets). */
+function markReady(sheetIds: number[]) {
+	for (const id of sheetIds)
+		run(
+			"UPDATE sheets SET status = 'ready', print_requested_at = ?, pdf_path = NULL WHERE id = ? AND status = 'filling' AND EXISTS (SELECT 1 FROM sheet_slots WHERE sheet_id = sheets.id)",
+			Date.now(),
+			id
+		);
+}
+
+/** Statut des commandes payées d'après leurs planches : en impression, puis imprimée. */
+function refreshOrderStatuses(eventId: number) {
+	run(
+		`UPDATE orders SET status = CASE
+			WHEN NOT EXISTS (
+				SELECT 1 FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id JOIN sheets s ON s.id = ss.sheet_id
+				WHERE oi.order_id = orders.id AND s.status != 'printed')
+			THEN 'printed'
+			WHEN EXISTS (
+				SELECT 1 FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id JOIN sheets s ON s.id = ss.sheet_id
+				WHERE oi.order_id = orders.id AND s.status != 'filling')
+			THEN 'printing'
+			ELSE 'paid' END
+		 WHERE event_id = ? AND status IN ('paid', 'printing', 'printed')`,
+		eventId
+	);
+}
+
+/** Génère le PDF des planches prêtes qui n'en ont pas encore. */
+export async function finalizeReadySheets() {
+	const settings = getSettings();
+	const sheets = all<Sheet & { event_name: string; product_name: string } & Pick<Product, 'width_mm' | 'height_mm' | 'bleed_mm'>>(
+		`SELECT s.*, e.name AS event_name, p.name AS product_name, p.width_mm, p.height_mm, p.bleed_mm
+		 FROM sheets s JOIN events e ON e.id = s.event_id JOIN products p ON p.id = s.product_id
+		 WHERE s.status = 'ready' AND s.pdf_path IS NULL`
+	);
+	for (const s of sheets) {
+		const slots = all<{ position: number; image: string; number: number }>(
+			`SELECT ss.position, oi.image, o.number FROM sheet_slots ss
+			 JOIN order_items oi ON oi.id = ss.order_item_id JOIN orders o ON o.id = oi.order_id
+			 WHERE ss.sheet_id = ? ORDER BY ss.position`,
+			s.id
+		);
+		const bytes = await sheetPdf({
+			title: `${s.event_name} · planche ${s.id} · ${s.product_name}`,
+			format: s,
+			settings,
+			slots: slots.map((x) => ({ position: x.position, image: toAbs(x.image), orderNumber: x.number }))
+		});
+		const file = path.join(eventDir(s.event_id), 'sheets', `planche-${String(s.id).padStart(3, '0')}.pdf`);
+		await mkdir(path.dirname(file), { recursive: true });
+		await writeFile(file, bytes);
+		run('UPDATE sheets SET pdf_path = ? WHERE id = ?', toRel(file), s.id);
+		notify({ eventId: s.event_id, kind: 'sheet' });
+	}
+}
+
+/** « Imprimer maintenant » : envoie toutes les planches entamées de l'événement. */
+export async function printNow(eventId: number) {
+	tx(() => {
+		const ids = all<{ id: number }>("SELECT id FROM sheets WHERE event_id = ? AND status = 'filling'", eventId).map((r) => r.id);
+		markReady(ids);
+		refreshOrderStatuses(eventId);
+	});
+	await finalizeReadySheets();
+	notify({ eventId, kind: 'order' });
+}
+
+export function reprintSheet(sheetId: number) {
+	const s = get<Sheet>('SELECT * FROM sheets WHERE id = ?', sheetId);
+	if (!s || s.status === 'filling') throw new OrderError('Planche pas encore envoyée.');
+	run("UPDATE sheets SET status = 'ready', print_requested_at = ? WHERE id = ?", Date.now(), sheetId);
+	notify({ eventId: s.event_id, kind: 'sheet' });
+}
+
+/** Retour de l'agent : la planche est sortie de l'imprimante. */
+export function markSheetPrinted(sheetId: number, requestedAt: number) {
+	const s = get<Sheet>('SELECT * FROM sheets WHERE id = ?', sheetId);
+	if (!s) return false;
+	// Ignoré si une réimpression a été demandée entre-temps.
+	if (s.status !== 'ready' || s.print_requested_at !== requestedAt) return true;
+	tx(() => {
+		run("UPDATE sheets SET status = 'printed', printed_at = ? WHERE id = ?", Date.now(), sheetId);
+		refreshOrderStatuses(s.event_id);
+	});
+	notify({ eventId: s.event_id, kind: 'order' });
+	return true;
+}
+
+/**
+ * Tâche de fond (toutes les 20 s) : mode « délai maximum », PDF manquants,
+ * et suppression des photos N jours après la fin de l'événement (RGPD).
+ */
+export async function tick(now = Date.now()) {
+	const due = all<{ id: number; event_id: number }>(
+		`SELECT s.id, s.event_id FROM sheets s JOIN events e ON e.id = s.event_id
+		 WHERE s.status = 'filling' AND e.print_mode = 'delay' AND s.first_paid_at IS NOT NULL
+		   AND s.first_paid_at <= ? - e.print_delay_min * 60000`,
+		now
+	);
+	if (due.length) {
+		tx(() => {
+			markReady(due.map((d) => d.id));
+			for (const eventId of new Set(due.map((d) => d.event_id))) refreshOrderStatuses(eventId);
+		});
+		for (const eventId of new Set(due.map((d) => d.event_id))) notify({ eventId, kind: 'order' });
+	}
+	await finalizeReadySheets();
+
+	const { retention_days } = getSettings();
+	const old = all<{ id: number }>(
+		"SELECT id FROM events WHERE status = 'closed' AND purged_at IS NULL AND closed_at <= ?",
+		now - retention_days * 86400_000
+	);
+	for (const e of old) {
+		await rm(eventDir(e.id), { recursive: true, force: true });
+		run('UPDATE events SET purged_at = ? WHERE id = ?', now, e.id);
+	}
+
+	await dailyBackup(now);
+}
+
+/** Copie de la base une fois par jour dans DATA_DIR/backups (7 jours gardés). */
+async function dailyBackup(now: number) {
+	const dir = path.join(DATA_DIR, 'backups');
+	const file = path.join(dir, `magnova-${new Date(now).toISOString().slice(0, 10)}.db`);
+	if (fs.existsSync(file)) return;
+	await mkdir(dir, { recursive: true });
+	db().exec(`VACUUM INTO '${file.replaceAll("'", "''")}'`);
+	const files = (await readdir(dir)).filter((f) => /^magnova-\d{4}-\d{2}-\d{2}\.db$/.test(f)).sort();
+	for (const f of files.slice(0, -7)) await rm(path.join(dir, f), { force: true });
+}

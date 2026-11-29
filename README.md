@@ -1,0 +1,77 @@
+# Magnova
+
+Plateforme de commande de magnets photo pour les marchés de Noël, mariages et événements :
+le client scanne le QR code du stand, recadre ses photos sur son téléphone, paie au stand,
+et les planches A4 payées s'impriment toutes seules. Le plan complet est dans
+`Magnova-Plan-plateforme.pdf`.
+
+## Ce que contient le MVP (phase 1)
+
+- **Page client** `/e/<code>` : choix du format, photos (appareil ou galerie), recadrage au ratio exact
+  (glisser, pincer, zoom, rotation), alerte « photo floue » sous ~150 dpi, prix calculé avec les packs,
+  envoi photo par photo avec reprise, ticket avec statut en direct.
+- **Espace pro** `/pro` : événements (création, duplication, ouverture/fermeture), QR code et affiche A5,
+  prix par événement, commandes en direct (SSE + son), encaissement Espèces/SumUp en un clic,
+  remise au client, annulation, planches (remplissage, « Imprimer maintenant », réimpression, PDF),
+  produits et packs, réglages (marges, traits de coupe, conservation des photos, jeton de l'agent).
+- **Planches** : A4 à 300 dpi en taille réelle, fond perdu, traits de coupe, numéro de commande
+  sous chaque magnet. Trois modes : délai maximum (par défaut), planche pleine, immédiat.
+- **Agent d'impression** (`agent/`) : imprime les planches payées avec SumatraPDF en `noscale`,
+  garde sa file en cas de coupure réseau, n'imprime jamais deux fois la même demande.
+- **Sécurité / RGPD** : mot de passe argon2, liens d'événement non devinables, photos ré-encodées
+  (EXIF retiré) et servies par liens signés temporaires, limites d'envoi, suppression automatique
+  des photos N jours après la fin de l'événement, sauvegarde quotidienne de la base.
+
+Stack : SvelteKit 3 (Svelte 5), SQLite (`node:sqlite`), sharp, pdf-lib, qrcode, Caddy, Docker Compose.
+
+## Développer
+
+Node 24 ou plus.
+
+```sh
+npm install
+cp .env.example .env      # mot de passe pro : ADMIN_PASSWORD
+npm run dev               # http://localhost:5173 — espace pro sur /pro
+npm test                  # calcul des planches, prix, commandes → planches → PDF
+npm run check             # types
+```
+
+Au premier lancement, un format d'exemple est créé (magnet carré 50 × 50 mm, fond perdu 2 mm,
+1 = 3 €, 2 = 5 €). **À remplacer par les vraies dimensions** dans Produits.
+
+Pour tester sur un vrai téléphone, l'appareil photo exige HTTPS : utilise le déploiement ou un tunnel.
+
+## Déployer sur le VPS
+
+1. Faire pointer le sous-domaine (ex. `commande.magnova.fr`) vers l'IP du VPS.
+2. Sur le VPS (Ubuntu + Docker) :
+
+   ```sh
+   git clone https://github.com/XENOR31-Toulouse/MagnovaStudioSoft.git magnova && cd magnova
+   cp .env.example .env    # remplir DOMAIN et ADMIN_PASSWORD
+   docker compose up -d --build
+   ```
+
+3. Mise à jour : `git pull && docker compose up -d --build`.
+
+Les données (base, photos, PDF, sauvegardes) sont dans le volume Docker `data`.
+Caddy obtient le certificat HTTPS tout seul.
+
+## Agent d'impression (PC du stand)
+
+1. Installer [Node.js](https://nodejs.org) (LTS) et [SumatraPDF](https://www.sumatrapdfreader.org).
+2. Dans les préférences d'impression Windows de l'Epson L8050 : A4, papier photo brillant, qualité élevée.
+3. Copier le dossier `agent/`, copier `config.example.json` en `config.json` et le remplir
+   (Espace pro → Réglages → Afficher la configuration). Mettre `"dryRun": true` pour un essai sans imprimer.
+4. Lancer `demarrer-agent.bat`. La page Planches de l'espace pro indique si l'agent est connecté.
+5. Avant le premier événement : imprimer la page de calibration (Réglages) et vérifier au réglet
+   que la règle mesure 100 mm.
+
+## Reste à faire
+
+- Les vraies dimensions des magnets et le fond perdu demandé par la presse.
+- Vérifier si la tablette du stand est en ARM (pilote Epson).
+- Tester tôt sur de vrais iPhone et Android (mémoire Safari, HEIC), puis la répétition générale :
+  20 commandes depuis plusieurs téléphones, réseau lent, impression, découpe.
+- Empaqueter l'agent en `.exe` (pour l'instant il faut Node sur le PC du stand).
+- Phase 2 : modèles d'événement, export CSV, appli pro installable. Phase 3 : Stripe, emails.
