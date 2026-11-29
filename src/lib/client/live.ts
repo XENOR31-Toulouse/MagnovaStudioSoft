@@ -25,18 +25,28 @@ export function enableSound() {
 	beep();
 }
 
-export function beep() {
+function tones(notes: number[], step: number, type: OscillatorType = 'sine') {
 	if (!audio) return;
 	const t = audio.currentTime;
-	for (const [i, f] of [880, 1320].entries()) {
+	for (const [i, f] of notes.entries()) {
 		const o = audio.createOscillator();
 		const g = audio.createGain();
+		o.type = type;
 		o.frequency.value = f;
-		g.gain.setValueAtTime(0.0001, t + i * 0.15);
-		g.gain.exponentialRampToValueAtTime(0.3, t + i * 0.15 + 0.02);
-		g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.15 + 0.14);
+		g.gain.setValueAtTime(0.0001, t + i * step);
+		g.gain.exponentialRampToValueAtTime(0.3, t + i * step + 0.02);
+		g.gain.exponentialRampToValueAtTime(0.0001, t + i * step + step * 0.95);
 		o.connect(g).connect(audio.destination);
-		o.start(t + i * 0.15);
-		o.stop(t + i * 0.15 + 0.15);
+		o.start(t + i * step);
+		o.stop(t + i * step + step);
 	}
 }
+
+/** Nouvelle commande : deux notes vives. */
+export const beep = () => tones([880, 1320], 0.15);
+
+/** Commande prête à remettre : trois notes montantes, plus douces, qu'on distingue de la première. */
+export const chime = () => tones([523, 659, 784], 0.22, 'triangle');
+
+/** Petit retour haptique sur les tablettes Android (ignoré ailleurs). */
+export const haptic = () => navigator.vibrate?.(25);

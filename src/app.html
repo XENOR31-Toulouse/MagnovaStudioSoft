@@ -11,6 +11,13 @@
 			rel="stylesheet"
 			href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Playfair+Display:ital,wght@0,400;0,500;1,400&display=swap"
 		/>
+		<script>
+			// Mode sombre de l'espace pro, appliqué avant l'affichage pour éviter un flash clair.
+			try {
+				if (location.pathname.startsWith('/pro') && localStorage.getItem('magnova:theme') === 'dark')
+					document.documentElement.dataset.theme = 'dark';
+			} catch (e) {}
+		</script>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">

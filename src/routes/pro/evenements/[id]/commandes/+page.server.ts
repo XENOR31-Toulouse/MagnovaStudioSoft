@@ -1,27 +1,71 @@
 import { fail } from '@sveltejs/kit';
+import { sheetLayout } from '#lib/layout.ts';
 import { all } from '#lib/server/db.ts';
 import { cancelOrder, deliverOrder, OrderError, payOrder } from '#lib/server/orders.ts';
 import { signedMediaUrl } from '#lib/server/security.ts';
-import type { Order, PaymentMethod } from '#lib/types.ts';
+import { getSettings } from '#lib/server/settings.ts';
+import { liveStats } from '#lib/server/stats.ts';
+import type { Order, PaymentMethod, Shape } from '#lib/types.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ params, depends }) => {
 	depends('app:orders');
 	const id = Number(params.id);
-	const orders = all<Order>('SELECT * FROM orders WHERE event_id = ? ORDER BY number DESC', id);
-	const items = all<{ order_id: number; image: string; copies: number; product: string }>(
-		`SELECT oi.order_id, oi.image, oi.copies, p.name AS product FROM order_items oi
-		 JOIN orders o ON o.id = oi.order_id JOIN products p ON p.id = oi.product_id WHERE o.event_id = ? ORDER BY oi.id`,
+	const orders = all<Order & { sheet_id: number | null; sheet_status: string | null; printed_at: number | null }>(
+		`SELECT o.*,
+		   (SELECT MAX(ss.sheet_id) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id WHERE oi.order_id = o.id) AS sheet_id,
+		   (SELECT s.status FROM sheets s WHERE s.id = (SELECT MAX(ss.sheet_id) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id WHERE oi.order_id = o.id)) AS sheet_status,
+		   (SELECT MAX(s.printed_at) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id JOIN sheets s ON s.id = ss.sheet_id WHERE oi.order_id = o.id) AS printed_at
+		 FROM orders o WHERE o.event_id = ? ORDER BY o.number`,
 		id
 	);
+	const items = all<{ order_id: number; image: string; copies: number; product: string; shape: Shape; width_mm: number; height_mm: number; bleed_mm: number }>(
+		`SELECT oi.order_id, oi.image, oi.copies, p.name AS product, p.shape, p.width_mm, p.height_mm, p.bleed_mm
+		 FROM order_items oi JOIN orders o ON o.id = oi.order_id JOIN products p ON p.id = oi.product_id
+		 WHERE o.event_id = ? ORDER BY oi.id`,
+		id
+	);
+	const photo = (i: (typeof items)[number]) => ({
+		url: signedMediaUrl(i.image),
+		copies: i.copies,
+		product: i.product,
+		shape: i.shape,
+		ratio: i.width_mm / i.height_mm,
+		trim: { x: i.bleed_mm / i.width_mm, y: i.bleed_mm / i.height_mm }
+	});
+
+	// Planches en cours de remplissage : l'aperçu montre ce qui va sortir.
+	const settings = getSettings();
+	const filling = all<{ id: number; capacity: number; first_paid_at: number | null; product: string; width_mm: number; height_mm: number; bleed_mm: number; print_mode: string; print_delay_min: number }>(
+		`SELECT s.id, s.capacity, s.first_paid_at, p.name AS product, p.width_mm, p.height_mm, p.bleed_mm, e.print_mode, e.print_delay_min
+		 FROM sheets s JOIN products p ON p.id = s.product_id JOIN events e ON e.id = s.event_id
+		 WHERE s.event_id = ? AND s.status = 'filling' AND EXISTS (SELECT 1 FROM sheet_slots WHERE sheet_id = s.id)
+		 ORDER BY s.id`,
+		id
+	).map((s) => {
+		const L = sheetLayout(s, settings);
+		const slots = all<{ position: number; image: string }>(
+			`SELECT ss.position, oi.image FROM sheet_slots ss JOIN order_items oi ON oi.id = ss.order_item_id WHERE ss.sheet_id = ?`,
+			s.id
+		);
+		return {
+			id: s.id,
+			product: s.product,
+			capacity: s.capacity,
+			cols: Math.max(1, L.cols),
+			cellRatio: L.cellW / L.cellH,
+			departAt: s.print_mode === 'delay' && s.first_paid_at ? s.first_paid_at + s.print_delay_min * 60000 : null,
+			slots: slots.map((x) => ({ position: x.position, url: signedMediaUrl(x.image) }))
+		};
+	});
+
 	return {
+		now: Date.now(),
+		stats: liveStats(id),
+		filling,
 		orders: orders.map((o) => {
 			const mine = items.filter((i) => i.order_id === o.id);
-			return {
-				...o,
-				magnets: mine.reduce((s, i) => s + i.copies, 0),
-				photos: mine.map((i) => ({ url: signedMediaUrl(i.image), copies: i.copies, product: i.product }))
-			};
+			return { ...o, magnets: mine.reduce((s, i) => s + i.copies, 0), photos: mine.map(photo) };
 		})
 	};
 };

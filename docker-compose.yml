@@ -6,6 +6,8 @@ services:
     restart: unless-stopped
     environment:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD manquant dans .env}
+      # Heures des tickets, du bilan et de l'export en heure de Paris.
+      TZ: Europe/Paris
       PUBLIC_URL: https://${DOMAIN:?DOMAIN manquant dans .env}
       # Derrière Caddy : vraie origine (formulaires) et vraie IP client (limites d'envoi).
       ORIGIN: https://${DOMAIN}

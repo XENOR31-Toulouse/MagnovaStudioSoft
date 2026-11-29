@@ -1,159 +1,420 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { onMount } from 'svelte';
-	import { beep, enableSound, liveEvent } from '#lib/client/live.ts';
+	import Magnet from '#lib/client/Magnet.svelte';
+	import { beep, chime, enableSound, haptic, liveEvent } from '#lib/client/live.ts';
 	import { euros } from '#lib/pricing.ts';
 	import { ORDER_STATUS_LABEL, PAYMENT_LABEL, formatNumber } from '#lib/types.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-	let filter = $state<'todo' | 'active' | 'done' | 'all'>('todo');
+	type O = (typeof data.orders)[number];
+
+	let query = $state('');
 	let sound = $state(false);
 	let open = $state<number | null>(null);
+	let showDone = $state(false);
+	let now = $state(Date.now());
 
 	const methods = $derived(data.event.payment_methods.split(',') as ('cash' | 'sumup')[]);
-	const FILTERS = {
-		todo: { label: 'À encaisser', test: (s: string) => s === 'pending' },
-		active: { label: 'Payées', test: (s: string) => ['paid', 'printing', 'printed'].includes(s) },
-		done: { label: 'Remises', test: (s: string) => s === 'delivered' },
-		all: { label: 'Toutes', test: () => true }
+	const LATE_MIN = { pending: 10, paid: 15, printing: 15, printed: 15 } as Record<string, number>;
+
+	// Recherche par numéro (« 42 », « 042 ») ou par prénom.
+	const match = (o: O) => {
+		const q = query.trim().toLowerCase();
+		if (!q) return true;
+		return /^\d+$/.test(q) ? o.number === Number(q) || formatNumber(o.number).includes(q) : o.first_name.toLowerCase().includes(q);
 	};
-	type FilterKey = keyof typeof FILTERS;
-	const keys = Object.keys(FILTERS) as FilterKey[];
-	const shown = $derived(data.orders.filter((o) => FILTERS[filter].test(o.status)));
-	const count = (k: FilterKey) => data.orders.filter((o) => FILTERS[k].test(o.status)).length;
+	const shown = $derived(data.orders.filter(match));
+	const columns = $derived([
+		{ key: 'todo', title: 'À encaisser', tone: 'warn', list: shown.filter((o) => o.status === 'pending') },
+		{ key: 'print', title: 'En impression', tone: 'accent', list: shown.filter((o) => o.status === 'paid' || o.status === 'printing') },
+		{ key: 'ready', title: 'À remettre', tone: 'ok', list: shown.filter((o) => o.status === 'printed') }
+	]);
+	const done = $derived(shown.filter((o) => o.status === 'delivered' || o.status === 'cancelled').reverse());
+	const fillingCount = $derived(data.filling.reduce((s, f) => s + f.slots.length, 0));
 
-	onMount(() => liveEvent(data.event.id, () => sound && beep()));
-
-	function confirmCancel(e: MouseEvent, n: number) {
-		if (!confirm(`Annuler la commande #${formatNumber(n)} ?`)) e.preventDefault();
+	/** Depuis quand la commande attend à son étape (création, paiement, sortie d'impression). */
+	function since(o: O) {
+		const from = o.status === 'pending' ? o.created_at : o.status === 'printed' ? (o.printed_at ?? o.paid_at) : o.paid_at;
+		return Math.max(0, Math.floor((now - (from ?? now)) / 60000));
 	}
+	const late = (o: O) => since(o) >= (LATE_MIN[o.status] ?? 999);
+
+	// Son distinct quand une commande devient prête.
+	let readyIds = new Set<number>();
+	let first = true;
+	$effect(() => {
+		const ids = new Set(data.orders.filter((o) => o.status === 'printed').map((o) => o.id));
+		if (!first && sound && [...ids].some((id) => !readyIds.has(id))) chime();
+		readyIds = ids;
+		first = false;
+	});
+
+	onMount(() => {
+		const stop = liveEvent(data.event.id, () => sound && beep());
+		const t = setInterval(() => (now = Date.now()), 15_000);
+		return () => {
+			stop();
+			clearInterval(t);
+		};
+	});
+
+	const submitFx = () => {
+		haptic();
+		return async ({ update }: { update: () => Promise<void> }) => update();
+	};
+	function confirmCancel(e: MouseEvent, n: number) {
+		if (!confirm(`Annuler la commande n° ${formatNumber(n)} ?`)) e.preventDefault();
+	}
+	const minutes = (m: number) => (m < 1 ? 'à l’instant' : `${m} min`);
 </script>
 
-<svelte:head><title>Commandes · {data.event.name}</title></svelte:head>
+<svelte:head><title>En direct · {data.event.name}</title></svelte:head>
 
-<div class="row" style="justify-content: space-between">
-	<div class="row">
-		{#each keys as k (k)}
-			<button class:primary={filter === k} onclick={() => (filter = k)}>{FILTERS[k].label} ({count(k)})</button>
-		{/each}
-	</div>
-	<button
-		disabled={sound}
-		onclick={() => {
-			enableSound();
-			sound = true;
-		}}>{sound ? '🔔 Son activé' : '🔕 Activer le son'}</button
-	>
+<div class="toolbar">
+	<input type="search" bind:value={query} placeholder="N° de commande ou prénom…" aria-label="Rechercher une commande" inputmode="search" />
+	<button type="button" onclick={() => { enableSound(); sound = true; }} disabled={sound}>{sound ? '🔔 Son activé' : '🔕 Activer le son'}</button>
+	<form method="POST" action="/pro/evenements/{data.event.id}/planches?/printNow" use:enhance={submitFx}>
+		<button class="primary" disabled={!fillingCount}>🖨 Imprimer maintenant{fillingCount ? ` · ${fillingCount}` : ''}</button>
+	</form>
 </div>
 
 {#if data.event.status !== 'open'}
-	<p class="card muted">Les commandes clients sont fermées pour cet événement.</p>
+	<p class="notice">Les commandes clients sont fermées pour cet événement.</p>
 {/if}
 {#if form?.error}<p class="error">{form.error}</p>{/if}
 
-{#if !shown.length}
-	<p class="muted">Aucune commande ici pour l’instant.</p>
-{/if}
+<section class="kpis" aria-label="Indicateurs">
+	<div><span class="eyebrow">Encaissé</span><strong>{euros(data.stats.total)}</strong><small>Espèces {euros(data.stats.cash)} · SumUp {euros(data.stats.sumup)}</small></div>
+	<div><span class="eyebrow">Commandes payées</span><strong>{data.stats.orders}</strong><small class:good={data.stats.lastHour > 0}>{data.stats.lastHour ? `+ ${data.stats.lastHour} la dernière heure` : 'aucune la dernière heure'}</small></div>
+	<div><span class="eyebrow">Magnets</span><strong>{data.stats.magnets}</strong><small>{data.stats.sheets} planche{data.stats.sheets > 1 ? 's' : ''} imprimée{data.stats.sheets > 1 ? 's' : ''}</small></div>
+	<div>
+		<span class="eyebrow">Attente actuelle</span>
+		<strong>{data.stats.waitMin ? `${data.stats.waitMin} min` : '—'}</strong>
+		<small class:good={!!data.stats.waitMin && data.stats.waitMin < 10} class:bad={!!data.stats.waitMin && data.stats.waitMin >= 10}>
+			{data.stats.waitMin ? 'du paiement à l’impression · objectif < 10 min' : 'pas encore assez de commandes'}
+		</small>
+	</div>
+</section>
 
-<ul class="orders">
-	{#each shown as o (o.id)}
-		<li class="card">
-			<div class="row head">
-				<span class="num">#{formatNumber(o.number)}</span>
-				<div style="flex: 1; min-width: 140px">
-					<strong>{o.first_name}</strong> · {o.magnets} magnet{o.magnets > 1 ? 's' : ''} · <strong>{euros(o.total_cents)}</strong>
-					<br />
-					<span class="badge {o.status}"
-						>{ORDER_STATUS_LABEL[o.status]}{o.payment_method ? ` (${PAYMENT_LABEL[o.payment_method]})` : ''}</span
-					>
-					<small class="muted">{new Date(o.created_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</small>
-				</div>
-				<form method="POST" use:enhance class="row actions">
-					<input type="hidden" name="id" value={o.id} />
-					{#if o.status === 'pending'}
-						{#each methods as m (m)}
-							<button class="ok big" formaction="?/pay" name="method" value={m}>{PAYMENT_LABEL[m]}</button>
-						{/each}
-					{:else if ['paid', 'printing', 'printed'].includes(o.status)}
-						<button class="primary big" formaction="?/deliver">Remise au client</button>
-					{/if}
-				</form>
-			</div>
-			<div class="row" style="justify-content: space-between">
-				<button class="link" onclick={() => (open = open === o.id ? null : o.id)}
-					>{open === o.id ? 'Masquer' : 'Voir'} les photos ({o.photos.length})</button
-				>
-				{#if ['pending', 'paid'].includes(o.status)}
-					<form method="POST" action="?/cancel" use:enhance>
-						<input type="hidden" name="id" value={o.id} />
-						<button class="danger" onclick={(e) => confirmCancel(e, o.number)}>Annuler</button>
-					</form>
-				{/if}
-			</div>
-			{#if open === o.id}
-				<div class="photos">
-					{#each o.photos as ph, i (i)}
-						<figure><img src={ph.url} alt="" loading="lazy" /><figcaption>× {ph.copies}</figcaption></figure>
-					{/each}
-				</div>
+{#snippet card(o: O, col: string)}
+	<article class="order" class:late={late(o)}>
+		<header>
+			<span class="num">{formatNumber(o.number)}</span>
+			<span class="who"><strong>{o.first_name}</strong><small>{o.magnets} magnet{o.magnets > 1 ? 's' : ''} · {euros(o.total_cents)}</small></span>
+			<span class="since" title="Temps à cette étape">{late(o) ? '⚠ ' : ''}{minutes(since(o))}</span>
+		</header>
+		<button type="button" class="thumbs" onclick={() => (open = open === o.id ? null : o.id)} aria-expanded={open === o.id} aria-label="Voir les photos">
+			{#each o.photos.slice(0, open === o.id ? 99 : 5) as ph, i (i)}
+				{@const s = open === o.id ? 64 : 30}
+				<Magnet shape={ph.shape} w={ph.ratio >= 1 ? s : Math.round(s * ph.ratio)} h={ph.ratio >= 1 ? Math.round(s / ph.ratio) : s} src={ph.url} trim={ph.trim} />
+			{/each}
+			{#if open !== o.id && o.photos.length > 5}<small>+{o.photos.length - 5}</small>{/if}
+		</button>
+		{#if col === 'print'}
+			<p class="state">
+				{o.sheet_status === 'filling' ? `Planche n° ${o.sheet_id} · en remplissage` : `Planche n° ${o.sheet_id} · à l’imprimante`}
+				{#if o.payment_method}· {PAYMENT_LABEL[o.payment_method]}{/if}
+			</p>
+		{/if}
+		<form method="POST" use:enhance={submitFx} class="actions">
+			<input type="hidden" name="id" value={o.id} />
+			{#if col === 'todo'}
+				{#each methods as m (m)}
+					<button class="ok" formaction="?/pay" name="method" value={m}>{PAYMENT_LABEL[m]}</button>
+				{/each}
+			{:else if col === 'ready'}
+				<button class="primary" formaction="?/deliver">Remis au client</button>
+			{:else}
+				<button formaction="?/deliver" class="quiet">Remettre quand même</button>
 			{/if}
-		</li>
+		</form>
+		{#if o.status === 'pending' || (o.status === 'paid' && o.sheet_status === 'filling')}
+			<form method="POST" action="?/cancel" use:enhance={submitFx}>
+				<input type="hidden" name="id" value={o.id} />
+				<button class="cancel" onclick={(e) => confirmCancel(e, o.number)}>Annuler la commande</button>
+			</form>
+		{/if}
+	</article>
+{/snippet}
+
+<div class="board">
+	{#each columns as col (col.key)}
+		<section class="col">
+			<h2><i class={col.tone}></i>{col.title}<span>{col.list.length}</span></h2>
+			{#each col.list as o (o.id)}
+				{@render card(o, col.key)}
+			{:else}
+				<p class="empty">{col.key === 'todo' ? 'Personne à encaisser.' : col.key === 'print' ? 'Rien en impression.' : 'Rien à remettre.'}</p>
+			{/each}
+
+			{#if col.key === 'print'}
+				{#each data.filling as sh (sh.id)}
+					{@const rows = Math.ceil(sh.capacity / sh.cols)}
+					<article class="sheet">
+						<strong>Planche n° {sh.id} · {sh.product}</strong>
+						<small>
+							{sh.slots.length} / {sh.capacity} ·
+							{sh.departAt ? (sh.departAt > now ? `part dans ${Math.ceil((sh.departAt - now) / 60000)} min ou dès qu’elle est pleine` : 'part maintenant') : 'part quand elle est pleine'}
+						</small>
+						<div class="a4" style="grid-template-columns: repeat({sh.cols}, 1fr)">
+							{#each Array.from({ length: rows * sh.cols }, (_, i) => i) as pos (pos)}
+								{@const slot = sh.slots.find((x) => x.position === pos)}
+								{#if pos < sh.capacity}
+									<span class="cell" class:free={!slot} style="aspect-ratio: {sh.cellRatio}">
+										{#if slot}<img src={slot.url} alt="" loading="lazy" />{/if}
+									</span>
+								{/if}
+							{/each}
+						</div>
+					</article>
+				{/each}
+			{/if}
+		</section>
 	{/each}
-</ul>
+</div>
+
+<section class="history">
+	<button type="button" class="link" onclick={() => (showDone = !showDone)} aria-expanded={showDone}>
+		{showDone ? '▾' : '▸'} Remises et annulées ({done.length})
+	</button>
+	{#if showDone}
+		<ul>
+			{#each done as o (o.id)}
+				<li><strong>{formatNumber(o.number)}</strong> {o.first_name} · {euros(o.total_cents)} <span class="badge {o.status}">{ORDER_STATUS_LABEL[o.status]}</span></li>
+			{/each}
+		</ul>
+	{/if}
+</section>
 
 <style>
-	.orders {
-		list-style: none;
-		padding: 0;
+	.toolbar {
+		display: flex;
+		gap: 10px;
+		flex-wrap: wrap;
+	}
+	.toolbar input {
+		flex: 1;
+		min-width: 200px;
 		margin: 0;
+	}
+	.notice {
+		background: var(--sand);
+		padding: 12px 16px;
+		border-radius: 12px;
+		color: var(--muted);
+	}
+	.kpis {
 		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+		gap: 12px;
+	}
+	.kpis div {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		background: var(--surface);
+		border: 1px solid var(--line);
+		border-radius: 16px;
+		padding: 14px 16px;
+	}
+	.kpis strong {
+		font: 400 1.75rem/1.2 var(--serif);
+	}
+	.kpis small {
+		color: var(--muted);
+		font-size: 0.75rem;
+	}
+	.kpis .good {
+		color: var(--ok);
+	}
+	.kpis .bad {
+		color: var(--warn);
+	}
+	.board {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 14px;
+		align-items: start;
+	}
+	@media (max-width: 980px) {
+		.board {
+			grid-template-columns: 1fr;
+		}
+	}
+	.col {
+		background: var(--sand);
+		border-radius: 18px;
+		padding: 12px;
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		min-height: 180px;
+	}
+	.col h2 {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		font: 600 0.95rem var(--sans);
+		margin: 4px 4px 2px;
+	}
+	.col h2 span {
+		margin-left: auto;
+		color: var(--muted);
+	}
+	.col h2 i {
+		width: 9px;
+		height: 9px;
+		border-radius: 50%;
+	}
+	i.warn {
+		background: var(--warn);
+	}
+	i.accent {
+		background: var(--accent);
+	}
+	i.ok {
+		background: var(--ok);
+	}
+	.empty {
+		color: var(--muted);
+		font-size: 0.85rem;
+		margin: 4px;
+	}
+	.order,
+	.sheet {
+		background: var(--surface);
+		border: 1px solid var(--line);
+		border-radius: 14px;
+		padding: 12px;
+		display: flex;
+		flex-direction: column;
 		gap: 10px;
 	}
-	.head {
+	.order.late {
+		border-color: var(--warn);
+		box-shadow: inset 0 0 0 1px var(--warn);
+	}
+	.order header {
+		display: flex;
 		align-items: center;
+		gap: 10px;
 	}
 	.num {
-		font-size: 2rem;
-		font-weight: 800;
-		font-variant-numeric: tabular-nums;
-		min-width: 90px;
+		font: 400 2rem/1 var(--serif);
+		font-variant-numeric: lining-nums;
 	}
-	.actions button {
-		min-width: 120px;
+	.who {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		min-width: 0;
 	}
-	.link {
+	.who small {
+		color: var(--muted);
+	}
+	.since {
+		font-size: 0.72rem;
+		font-weight: 600;
+		color: var(--muted);
+		background: var(--sand);
+		padding: 3px 9px;
+		border-radius: 999px;
+		white-space: nowrap;
+	}
+	.late .since {
+		background: var(--warn-soft);
+		color: var(--warn);
+	}
+	.thumbs {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+		align-items: center;
+		justify-content: flex-start;
+		min-height: 0;
+		padding: 2px;
 		border: 0;
 		background: none;
-		color: var(--accent);
-		padding: 0;
-		min-height: 32px;
+		font-weight: 400;
 	}
-	.photos {
-		display: grid;
-		gap: 8px;
-		grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
-		margin-top: 8px;
-	}
-	figure {
+	.state {
 		margin: 0;
-		position: relative;
+		font-size: 0.78rem;
+		color: var(--muted);
 	}
-	img {
+	.actions {
+		display: flex;
+		gap: 8px;
+	}
+	.actions button {
+		flex: 1;
+		min-height: 48px;
+	}
+	button.ok {
+		background: var(--ok);
+		border-color: var(--ok);
+		color: #fff;
+	}
+	.quiet {
+		font-weight: 500;
+		color: var(--muted);
+	}
+	.cancel {
+		min-height: 28px;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: var(--danger);
+		font-size: 0.78rem;
+		font-weight: 500;
+	}
+	.sheet small {
+		color: var(--muted);
+		font-size: 0.75rem;
+		margin-top: -6px;
+	}
+	.a4 {
+		display: grid;
+		gap: 4px;
+		padding: 8px;
+		width: min(100%, 190px);
+		align-self: center;
+		background: var(--bg);
+		border: 1px solid var(--line);
+		aspect-ratio: 210 / 297;
+		align-content: center;
+	}
+	.cell {
+		display: block;
+		overflow: hidden;
+		border-radius: 2px;
+		background: var(--linen);
+	}
+	.cell.free {
+		background: none;
+		border: 1px dashed var(--linen);
+	}
+	.cell img {
 		width: 100%;
-		aspect-ratio: 1;
+		height: 100%;
 		object-fit: cover;
-		border-radius: 6px;
 		display: block;
 	}
-	figcaption {
-		position: absolute;
-		right: 4px;
-		bottom: 4px;
-		background: rgb(0 0 0 / 0.65);
-		color: #fff;
-		font-size: 0.8rem;
-		padding: 0 6px;
-		border-radius: 6px;
+	.history ul {
+		list-style: none;
+		padding: 0;
+		margin: 8px 0 0;
+		display: grid;
+		gap: 6px;
+	}
+	.link {
+		min-height: 0;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: var(--muted);
+		font-weight: 500;
 	}
 </style>

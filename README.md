@@ -14,10 +14,18 @@ et les planches A4 payées s'impriment toutes seules. Le plan complet est dans
   attente actuelle estimée, envoi photo par photo avec reprise.
 - **Ticket** : numéro, frise de suivi (envoyée, payée, impression, prête), départ estimé de la planche
   et son remplissage, « me prévenir » (vibration + notification tant que la page reste ouverte).
-- **Espace pro** `/pro` : événements (création, duplication, ouverture/fermeture), QR code et affiche A5,
-  prix par événement, commandes en direct (SSE + son), encaissement Espèces/SumUp en un clic,
-  remise au client, annulation, planches (remplissage, « Imprimer maintenant », réimpression, PDF),
-  produits et packs, réglages (marges, traits de coupe, conservation des photos, jeton de l'agent).
+- **Espace pro** `/pro` (pensé pour une tablette, mode sombre au choix) : barre latérale avec l'état de
+  l'imprimante, événements (création, duplication, ouverture/fermeture), QR code et affiche A5, prix par
+  événement, produits et packs, réglages (marges, traits de coupe, conservation des photos, jeton de l'agent).
+- **Direct** : indicateurs (encaissé, commandes, magnets, attente), tableau en 3 colonnes À encaisser /
+  En impression / À remettre, recherche par numéro ou prénom, alerte quand un client attend trop,
+  aperçu de la planche en cours, encaissement Espèces/SumUp en un clic, sons distincts (nouvelle commande,
+  commande prête), retour haptique sur Android.
+- **Bilan** : chiffre d'affaires comparé à l'événement précédent, commandes par heure, encaissements et
+  caisse espèces attendue, formats vendus, temps d'attente face à l'objectif de 10 min, tableau des données,
+  export CSV (Excel) et ticket de clôture de caisse imprimable.
+- **Écran clients** `/pro/ecran/<id>` : à tourner vers le public, les numéros prêts en grand (le dernier
+  s'illumine, avec un son), et ceux en impression.
 - **Planches** : A4 à 300 dpi en taille réelle, fond perdu, traits de coupe, numéro de commande
   sous chaque magnet. Trois modes : délai maximum (par défaut), planche pleine, immédiat.
 - **Agent d'impression** (`agent/`) : imprime les planches payées avec SumatraPDF en `noscale`,

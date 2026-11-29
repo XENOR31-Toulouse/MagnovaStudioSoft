@@ -53,8 +53,10 @@ export function hasSession(cookies: Cookies) {
 }
 
 /** Lien temporaire signé vers une photo : les photos ne sont jamais publiques. */
-export function signedMediaUrl(relPath: string, ttlSec = 3600) {
-	const exp = Math.floor(Date.now() / 1000) + ttlSec;
+export function signedMediaUrl(relPath: string) {
+	// Expiration arrondie à l'heure (1 à 2 h) : le lien reste identique d'un rechargement à l'autre,
+	// le navigateur garde l'image en cache au lieu de la retélécharger à chaque mise à jour en direct.
+	const exp = (Math.floor(Date.now() / 3600_000) + 2) * 3600;
 	return `/media/${relPath}?e=${exp}&s=${hmac(`media:${relPath}:${exp}`)}`;
 }
 

@@ -4,40 +4,49 @@
 
 	let { data, children }: LayoutProps = $props();
 	const STATUS = { draft: 'Pas commencé', open: 'En cours', closed: 'Terminé' } as const;
-	const base = $derived(`/pro/evenements/${data.event.id}`);
-	const tabs = $derived([
-		[base, 'Événement'],
-		[`${base}/commandes`, 'Commandes en direct'],
-		[`${base}/planches`, 'Planches']
-	]);
+	const TITLES: Record<string, string> = {
+		'': 'Réglages de l’événement',
+		commandes: 'En direct',
+		planches: 'Planches',
+		bilan: 'Bilan de la journée'
+	};
+	const section = $derived(page.url.pathname.split('/')[4] ?? '');
 </script>
 
-<header class="stack">
-	<div class="row" style="justify-content: space-between">
-		<h1 style="margin: 0">{data.event.name}</h1>
-		<span class="badge {data.event.status}">{STATUS[data.event.status]}</span>
+<header class="head">
+	<div>
+		<p class="eyebrow">{data.event.name} · {new Date(data.event.date).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+		<h1>{TITLES[section] ?? data.event.name}</h1>
 	</div>
-	<nav class="row tabs">
-		{#each tabs as [href, label] (href)}
-			<a {href} class:on={page.url.pathname === href}>{label}</a>
-		{/each}
-	</nav>
+	<span class="badge {data.event.status}">{#if data.event.status === 'open'}<i></i>{/if}{STATUS[data.event.status]}</span>
 </header>
 
 {@render children()}
 
 <style>
-	.tabs a {
-		padding: 8px 14px;
-		border-radius: 999px;
-		border: 1px solid var(--line);
-		text-decoration: none;
-		color: var(--ink);
-		background: var(--surface);
+	.head {
+		display: flex;
+		justify-content: space-between;
+		align-items: flex-end;
+		gap: 12px;
+		flex-wrap: wrap;
 	}
-	.tabs a.on {
-		background: var(--ink);
-		color: #fff;
-		border-color: var(--ink);
+	.head .eyebrow {
+		margin: 0 0 6px;
+	}
+	h1 {
+		font-size: 2rem;
+		margin: 0;
+	}
+	.badge {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+	}
+	.badge i {
+		width: 7px;
+		height: 7px;
+		border-radius: 50%;
+		background: currentColor;
 	}
 </style>

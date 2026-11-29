@@ -21,7 +21,35 @@
 	--shadow: 0 1px 2px rgb(56 39 41 / 0.05), 0 6px 20px rgb(56 39 41 / 0.06);
 	--serif: 'Playfair Display', Georgia, 'Times New Roman', serif;
 	--sans: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+	/* Graphiques : paire validée (lisible en daltonisme, contraste ≥ 3:1). */
+	--series-1: #93405a;
+	--series-2: #c98345;
 	color-scheme: light;
+}
+
+/* Mode sombre de l'espace pro (tablette le soir), choisi dans la barre latérale. */
+:root[data-theme='dark'] {
+	--bg: #1e1617;
+	--surface: #2a1f21;
+	--sand: #34282a;
+	--linen: #4a3a3c;
+	--ink: #f3ece6;
+	--muted: #b9a9a4;
+	--line: #3d3032;
+	--accent: #c8728a;
+	--accent-soft: #4a2e35;
+	--accent-ink: #1e1617;
+	--peach: #c98345;
+	--peach-soft: #3d2e24;
+	--ok: #7fb38e;
+	--ok-soft: #23352a;
+	--warn: #e0a55a;
+	--warn-soft: #3d3020;
+	--danger: #e07a7a;
+	--shadow: none;
+	--series-1: #c8628a;
+	--series-2: #b9802e;
+	color-scheme: dark;
 }
 
 * {
@@ -157,6 +185,7 @@ label {
 input,
 select,
 textarea {
+	color-scheme: inherit;
 	display: block;
 	width: 100%;
 	margin-top: 4px;
@@ -164,7 +193,7 @@ textarea {
 	padding: 8px 12px;
 	border: 1px solid var(--line);
 	border-radius: 10px;
-	background: #fff;
+	background: var(--surface);
 	color: var(--ink);
 	font: inherit;
 }
