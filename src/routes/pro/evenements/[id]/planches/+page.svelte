@@ -58,6 +58,12 @@
 						<td>
 							<div class="row" style="justify-content: flex-end">
 								{#if s.pdf_path}<a class="btn" href="/pro/planches/{s.id}" target="_blank">PDF</a>{/if}
+								{#if s.status === 'filling' && s.used > 0}
+									<form method="POST" action="?/send" use:enhance>
+										<input type="hidden" name="id" value={s.id} />
+										<button>🖨 Envoyer</button>
+									</form>
+								{/if}
 								{#if s.status === 'ready'}
 									<form method="POST" action="?/printed" use:enhance>
 										<input type="hidden" name="id" value={s.id} />

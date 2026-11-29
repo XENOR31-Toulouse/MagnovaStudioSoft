@@ -66,7 +66,8 @@
 	};
 	// Toutes les commandes de la planche passent « à remettre » : on le dit avant.
 	function confirmSheet(e: MouseEvent, sheetId: number) {
-		const others = data.orders.filter((x) => x.ready_sheet === sheetId).length;
+		// Seulement les commandes encore en impression (une commande déjà remise n'est pas concernée).
+		const others = data.orders.filter((x) => x.ready_sheet === sheetId && (x.status === 'paid' || x.status === 'printing')).length;
 		if (others > 1 && !confirm(`La planche n° ${sheetId} contient ${others} commandes : elles passeront toutes « à remettre ». Continuer ?`))
 			e.preventDefault();
 	}
@@ -138,6 +139,10 @@
 				<button class="primary" formaction="?/sheetPrinted" name="sheet" value={o.ready_sheet} onclick={(e) => confirmSheet(e, o.ready_sheet!)}>
 					✓ Planche n° {o.ready_sheet} imprimée
 				</button>
+			{:else if o.sheets.find((sh) => sh.status === 'filling')}
+				<!-- Planche encore en remplissage : on peut l'envoyer tout de suite, le bouton « imprimée » apparaît ensuite. -->
+				{@const sh = o.sheets.find((x) => x.status === 'filling')!}
+				<button formaction="?/sendSheet" name="sheet" value={sh.id}>🖨 Envoyer la planche n° {sh.id} maintenant</button>
 			{/if}
 		</form>
 		{#if col === 'print'}

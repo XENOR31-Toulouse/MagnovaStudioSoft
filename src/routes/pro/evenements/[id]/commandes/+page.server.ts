@@ -2,7 +2,7 @@ import { fail } from '@sveltejs/kit';
 import { A4 } from '#lib/layout.ts';
 import { layoutSlots, sheetFill, sheetSlots, sheetSummary } from '#lib/server/sheets.ts';
 import { all } from '#lib/server/db.ts';
-import { cancelOrder, deliverOrder, markSheetPrintedByHand, OrderError, payOrder } from '#lib/server/orders.ts';
+import { cancelOrder, deliverOrder, markSheetPrintedByHand, OrderError, payOrder, sendSheet } from '#lib/server/orders.ts';
 import { signedMediaUrl } from '#lib/server/security.ts';
 import { getSettings } from '#lib/server/settings.ts';
 import { liveStats } from '#lib/server/stats.ts';
@@ -100,5 +100,6 @@ export const actions: Actions = {
 		}),
 	deliver: ({ request }) => act(request, (id) => deliverOrder(id)),
 	sheetPrinted: ({ request }) => act(request, (_order, f) => markSheetPrintedByHand(Number(f.get('sheet')))),
+	sendSheet: ({ request }) => act(request, (_order, f) => sendSheet(Number(f.get('sheet')))),
 	cancel: ({ request }) => act(request, (id) => cancelOrder(id))
 };

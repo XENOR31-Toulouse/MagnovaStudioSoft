@@ -249,6 +249,18 @@ export async function printNow(eventId: number) {
 	notify({ eventId, kind: 'order' });
 }
 
+/** Envoie une seule planche à l'impression, sans attendre qu'elle soit pleine. */
+export async function sendSheet(sheetId: number) {
+	const s = get<Sheet>('SELECT * FROM sheets WHERE id = ?', sheetId);
+	if (!s || s.status !== 'filling') throw new OrderError('Cette planche est déjà partie à l’impression.');
+	tx(() => {
+		markReady([sheetId]);
+		refreshOrderStatuses(s.event_id);
+	});
+	await finalizeReadySheets();
+	notify({ eventId: s.event_id, kind: 'order' });
+}
+
 export function reprintSheet(sheetId: number) {
 	const s = get<Sheet>('SELECT * FROM sheets WHERE id = ?', sheetId);
 	if (!s || s.status === 'filling') throw new OrderError('Planche pas encore envoyée.');
