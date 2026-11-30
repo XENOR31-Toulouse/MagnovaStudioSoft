@@ -38,6 +38,7 @@
 		<span class="eyebrow">Commandes payées</span><strong>{r.orders}</strong>
 		<small class:bad={r.unpaid > 0}>{r.unpaid ? `${r.unpaid} jamais payée${r.unpaid > 1 ? 's' : ''} (${pct(r.unpaid, r.total)} %)` : 'toutes payées'}</small>
 		{#if r.stand.orders}<small>dont {r.stand.orders} saisie{r.stand.orders > 1 ? 's' : ''} au stand · {euros(r.stand.revenue)}</small>{/if}
+		{#if r.preorders.paid || r.preorders.unpaid}<small>{r.preorders.paid} précommande{r.preorders.paid > 1 ? 's' : ''} payée{r.preorders.paid > 1 ? 's' : ''}{r.preorders.unpaid ? ` · ${r.preorders.unpaid} jamais venue${r.preorders.unpaid > 1 ? 's' : ''}` : ''}</small>{/if}
 	</div>
 	{#if !r.margin.missing.fee || !r.margin.missing.cost}
 		<div>

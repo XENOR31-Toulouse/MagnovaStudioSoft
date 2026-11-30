@@ -191,7 +191,11 @@ const EXTRA_COLUMNS: [table: string, column: string, type: string][] = [
 	['events', 'caption', 'TEXT'],
 	['orders', 'guest', 'TEXT'],
 	['orders', 'offered_cents', 'INTEGER NOT NULL DEFAULT 0'],
-	['orders', 'offered_pieces', 'INTEGER NOT NULL DEFAULT 0']
+	['orders', 'offered_pieces', 'INTEGER NOT NULL DEFAULT 0'],
+	// Précommande : le lien client sert avant l'ouverture ; rien ne s'imprime avant le paiement au stand.
+	['events', 'preorder', 'INTEGER NOT NULL DEFAULT 0'],
+	['events', 'opens_at', 'INTEGER'],
+	['orders', 'preorder', 'INTEGER NOT NULL DEFAULT 0']
 ];
 
 function addColumns(d: DatabaseSync) {

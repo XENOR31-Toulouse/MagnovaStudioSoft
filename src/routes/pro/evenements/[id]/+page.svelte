@@ -9,6 +9,8 @@
 	const base = $derived(`/pro/evenements/${data.event.id}`);
 	const today = new Date().toISOString().slice(0, 10);
 	const cents = (c: number) => (c / 100).toFixed(2).replace('.', ',');
+	// datetime-local attend l'heure locale « 2026-12-06T10:00 ».
+	const local = (t: number | null) => (t ? new Date(t - new Date(t).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '');
 </script>
 
 <svelte:head><title>{e.name} · Magnova pro</title></svelte:head>
@@ -32,6 +34,7 @@
 			<div><strong>{euros(data.stats.revenue)}</strong><span class="muted">chiffre d’affaires</span></div>
 			<div><strong>{data.stats.magnets}</strong><span class="muted">pièces</span></div>
 			<div><strong>{data.stats.pending}</strong><span class="muted">à encaisser</span></div>
+			{#if data.stats.preorders}<div><strong>{data.stats.preorders}</strong><span class="muted">précommandes</span></div>{/if}
 		</div>
 		<p style="word-break: break-all"><a href={data.clientUrl} target="_blank">{data.clientUrl}</a></p>
 		<div class="row">
@@ -73,6 +76,19 @@
 	</div>
 	<p class="muted" style="margin: 0">Pour la marge et les euros par heure de stand, dans le bilan et la page Saison.</p>
 	<div><button class="primary">Enregistrer</button></div>
+</form>
+
+<form method="POST" action="?/preorder" class="card stack" use:enhance={() => ({ update }) => update({ reset: false })}>
+	<h2>Précommandes</h2>
+	<p class="muted" style="margin: 0">
+		Avant l’ouverture, le lien et le QR code permettent déjà de préparer sa commande chez soi (en Wi-Fi). Rien ne s’imprime
+		avant le paiement au stand ; une précommande payée part aussitôt à l’impression.
+	</p>
+	<div class="row" style="align-items: flex-end">
+		<label class="inline" style="flex: 1; min-width: 220px"><input type="checkbox" name="preorder" checked={!!e.preorder} />Accepter les précommandes avant l’ouverture</label>
+		<label style="flex: 1; min-width: 220px">Ouverture du stand <input type="datetime-local" name="opens_at" value={local(e.opens_at)} /></label>
+		<button class="primary">Enregistrer</button>
+	</div>
 </form>
 
 <form method="POST" action="?/offered" class="card stack" use:enhance={() => ({ update }) => update({ reset: false })}>
