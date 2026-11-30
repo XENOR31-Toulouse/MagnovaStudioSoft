@@ -33,7 +33,10 @@ function readProduct(f: FormData) {
 	if (!(bleed >= 0 && bleed <= 10)) return 'Fond perdu invalide.';
 	if (!['square', 'round', 'rect', 'heart'].includes(shape)) return 'Forme invalide.';
 	if (!KINDS.includes(kind)) return 'Type de produit invalide.';
-	return { name, width, height, bleed, shape, kind };
+	const costRaw = String(f.get('cost') ?? '').trim();
+	const cost = costRaw ? parseEuros(costRaw) : null;
+	if (costRaw && cost === null) return 'Coût matière invalide.';
+	return { name, width, height, bleed, shape, kind, cost };
 }
 
 export const actions: Actions = {
@@ -41,13 +44,14 @@ export const actions: Actions = {
 		const p = readProduct(await request.formData());
 		if (typeof p === 'string') return fail(400, { error: p });
 		run(
-			'INSERT INTO products (name, width_mm, height_mm, bleed_mm, shape, kind) VALUES (?, ?, ?, ?, ?, ?)',
+			'INSERT INTO products (name, width_mm, height_mm, bleed_mm, shape, kind, cost_cents) VALUES (?, ?, ?, ?, ?, ?, ?)',
 			p.name,
 			p.width,
 			p.height,
 			p.bleed,
 			p.shape,
-			p.kind
+			p.kind,
+			p.cost
 		);
 	},
 	update: async ({ request }) => {
@@ -55,13 +59,14 @@ export const actions: Actions = {
 		const p = readProduct(f);
 		if (typeof p === 'string') return fail(400, { error: p });
 		run(
-			'UPDATE products SET name = ?, width_mm = ?, height_mm = ?, bleed_mm = ?, shape = ?, kind = ?, active = ? WHERE id = ?',
+			'UPDATE products SET name = ?, width_mm = ?, height_mm = ?, bleed_mm = ?, shape = ?, kind = ?, cost_cents = ?, active = ? WHERE id = ?',
 			p.name,
 			p.width,
 			p.height,
 			p.bleed,
 			p.shape,
 			p.kind,
+			p.cost,
 			f.get('active') ? 1 : 0,
 			Number(f.get('id'))
 		);

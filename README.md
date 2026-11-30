@@ -38,6 +38,9 @@ et les planches A4 payées s'impriment toutes seules. Le plan complet est dans
   (par pièce ou par planche), rythme des 3 dernières heures et « tient encore ≈ 1 h », bandeau d'alerte
   dans l'espace pro, format masqué aux clients quand une de ses fournitures est à 0, liste à emporter
   calculée sur l'événement passé du même nom (+ 10 %). Un stock vide (« à compter ») ne bloque rien.
+- **Saison et rentabilité** : prix de l'emplacement et heures de stand dans l'événement, coût matière
+  par pièce dans Produits. Le bilan gagne une tuile Marge ; la page Saison donne, année par année, la marge
+  et les euros par heure de stand de chaque événement, avec celui à refaire et celui à revoir.
 - **Agent d'impression** (`agent/`) : imprime les planches payées avec SumatraPDF en `noscale`,
   garde sa file en cas de coupure réseau, n'imprime jamais deux fois la même demande.
 - **Sécurité / RGPD** : mot de passe argon2, liens d'événement non devinables, photos ré-encodées

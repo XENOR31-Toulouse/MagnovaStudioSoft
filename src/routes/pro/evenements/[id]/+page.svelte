@@ -67,6 +67,11 @@
 		<label style="flex: 1; min-width: 140px">Délai (minutes) <input type="number" name="print_delay_min" min="1" max="120" value={e.print_delay_min} /></label>
 	</div>
 	<p class="muted" style="margin: 0">Délai maximum : la planche part dès qu’elle est pleine, ou N minutes après la première commande payée.</p>
+	<div class="row">
+		<label style="flex: 1; min-width: 180px">Prix de l’emplacement (€) <input name="stand_fee" inputmode="decimal" value={e.stand_fee_cents === null ? '' : cents(e.stand_fee_cents)} placeholder="0 si offert" /></label>
+		<label style="flex: 1; min-width: 180px">Heures de stand <input name="stand_hours" inputmode="decimal" value={e.stand_hours ?? ''} placeholder="ex. 9" /></label>
+	</div>
+	<p class="muted" style="margin: 0">Pour la marge et les euros par heure de stand, dans le bilan et la page Saison.</p>
 	<div><button class="primary">Enregistrer</button></div>
 </form>
 
