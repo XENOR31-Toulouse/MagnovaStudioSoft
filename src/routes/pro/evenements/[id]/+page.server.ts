@@ -7,10 +7,11 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, url, parent }) => {
 	const id = Number(params.id);
-	const stats = get<{ orders: number; revenue: number; magnets: number; pending: number }>(
+	const stats = get<{ orders: number; revenue: number; magnets: number; pending: number; preorders: number }>(
 		`SELECT
 		   COUNT(DISTINCT CASE WHEN o.status NOT IN ('pending', 'cancelled') THEN o.id END) AS orders,
 		   COUNT(DISTINCT CASE WHEN o.status = 'pending' THEN o.id END) AS pending,
+		   COUNT(DISTINCT CASE WHEN o.preorder = 1 AND o.status != 'cancelled' THEN o.id END) AS preorders,
 		   (SELECT COALESCE(SUM(total_cents), 0) FROM orders WHERE event_id = ? AND status NOT IN ('pending', 'cancelled')) AS revenue,
 		   COALESCE(SUM(CASE WHEN o.status NOT IN ('pending', 'cancelled') THEN oi.copies END), 0) AS magnets
 		 FROM orders o LEFT JOIN order_items oi ON oi.order_id = o.id WHERE o.event_id = ?`,
@@ -71,6 +72,16 @@ export const actions: Actions = {
 			Number(params.id)
 		);
 		return { saved: 'Réglages enregistrés.' };
+	},
+
+	/** Précommandes avant l'ouverture, et heure d'ouverture annoncée aux clients. */
+	preorder: async ({ params, request }) => {
+		const f = await request.formData();
+		const opens = String(f.get('opens_at') ?? '');
+		const at = opens ? new Date(opens).getTime() : null;
+		if (at !== null && !Number.isFinite(at)) return fail(400, { error: 'Heure d’ouverture invalide.' });
+		run('UPDATE events SET preorder = ?, opens_at = ? WHERE id = ?', f.get('preorder') ? 1 : 0, at, Number(params.id));
+		return { saved: f.get('preorder') ? 'Précommandes ouvertes.' : 'Précommandes fermées.' };
 	},
 
 	/** Mariage, entreprise : qui offre, combien par invité, plafond, et texte imprimé sur la pièce. */

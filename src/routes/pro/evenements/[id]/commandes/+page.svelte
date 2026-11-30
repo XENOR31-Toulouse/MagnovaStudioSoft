@@ -28,7 +28,7 @@
 	};
 	const shown = $derived(data.orders.filter(match));
 	const columns = $derived([
-		{ key: 'todo', title: 'À encaisser', tone: 'warn', list: shown.filter((o) => o.status === 'pending') },
+		{ key: 'todo', title: 'À encaisser', tone: 'warn', list: shown.filter((o) => o.status === 'pending' && !o.preorder) },
 		{ key: 'print', title: 'En impression', tone: 'accent', list: shown.filter((o) => o.status === 'paid' || o.status === 'printing') },
 		{ key: 'ready', title: 'À remettre', tone: 'ok', list: shown.filter((o) => o.status === 'printed') }
 	]);
@@ -40,7 +40,10 @@
 		const from = o.status === 'pending' ? o.created_at : o.status === 'printed' ? (o.printed_at ?? o.paid_at) : o.paid_at;
 		return Math.max(0, Math.floor((now - (from ?? now)) / 60000));
 	}
-	const late = (o: O) => since(o) >= (LATE_MIN[o.status] ?? 999);
+	const late = (o: O) => !(o.preorder && o.status === 'pending') && since(o) >= (LATE_MIN[o.status] ?? 999);
+	// Précommandes pas encore payées : à part, en bas de « À encaisser ».
+	const preorders = $derived(shown.filter((o) => o.status === 'pending' && o.preorder));
+	let showPre = $state(false);
 
 	// Son distinct quand une commande devient prête.
 	let readyIds = new Set<number>();
@@ -93,7 +96,9 @@
 	</form>
 </div>
 
-{#if data.event.status !== 'open'}
+{#if data.event.status === 'draft' && data.event.preorder}
+	<p class="notice">Précommandes ouvertes : {preorders.length} en attente. Elles s’encaissent une fois l’événement ouvert, quand le client se présente.</p>
+{:else if data.event.status !== 'open'}
 	<p class="notice">Les commandes clients sont fermées pour cet événement.</p>
 {/if}
 {#if form?.error}<p class="error">{form.error}</p>{/if}
@@ -120,7 +125,7 @@
 		<header>
 			<span class="num">{formatNumber(o.number)}</span>
 			<span class="who">
-				<strong>{o.first_name}{#if o.source === 'stand'} <em class="stand">au stand</em>{/if}{#if o.offered_cents} <em class="stand gift">offert</em>{/if}</strong>
+				<strong>{o.first_name}{#if o.source === 'stand'} <em class="stand">au stand</em>{/if}{#if o.preorder} <em class="stand">précommande</em>{/if}{#if o.offered_cents} <em class="stand gift">offert</em>{/if}</strong>
 				<small>{o.summary} · {o.offered_cents >= o.total_cents ? 'offerte' : euros(o.total_cents - o.offered_cents)}{o.offered_cents && o.offered_cents < o.total_cents ? ` (+ ${euros(o.offered_cents)} offerts)` : ''}</small>
 			</span>
 			<span class="since" title="Temps à cette étape">{late(o) ? '⚠ ' : ''}{minutes(since(o))}</span>
@@ -189,6 +194,15 @@
 			{:else}
 				<p class="empty">{col.key === 'todo' ? 'Personne à encaisser.' : col.key === 'print' ? 'Rien en impression.' : 'Rien à remettre.'}</p>
 			{/each}
+
+			{#if col.key === 'todo' && preorders.length}
+				<button type="button" class="link pre" onclick={() => (showPre = !showPre)} aria-expanded={showPre || !!query}>
+					{showPre || query ? '▾' : '▸'} Précommandes ({preorders.length})
+				</button>
+				{#if showPre || query}
+					{#each preorders as o (o.id)}{@render card(o, col.key)}{/each}
+				{/if}
+			{/if}
 
 			{#if col.key === 'print'}
 				{#each data.filling as sh (sh.id)}
@@ -259,6 +273,10 @@
 	.stand.gift {
 		background: var(--ok-soft);
 		color: var(--ok);
+	}
+	.pre {
+		align-self: flex-start;
+		font-size: 0.85rem;
 	}
 	.notice {
 		background: var(--sand);

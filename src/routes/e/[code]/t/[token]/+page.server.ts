@@ -23,6 +23,7 @@ export const load: PageServerLoad = ({ params, setHeaders }) => {
 			first_name: order.first_name,
 			total_cents: order.total_cents,
 			offered_cents: order.offered_cents,
+			preorder: !!order.preorder,
 			status: order.status,
 			payment_method: order.payment_method,
 			created_at: order.created_at,

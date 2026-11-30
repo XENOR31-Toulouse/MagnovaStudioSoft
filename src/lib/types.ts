@@ -70,7 +70,14 @@ export type EventRow = {
 	offered_extra: number;
 	/** Texte imprimé en bandeau sur chaque pièce (« Léa & Tom · 12.09.27 »). */
 	caption: string | null;
+	/** Précommandes acceptées tant que l'événement n'a pas commencé. */
+	preorder: number;
+	/** Ouverture annoncée du stand (horodatage), pour la page de précommande. */
+	opens_at: number | null;
 };
+
+/** On peut commander : événement en cours, ou pas encore commencé avec les précommandes ouvertes. */
+export const takesOrders = (e: Pick<EventRow, 'status' | 'preorder'>) => e.status === 'open' || (e.status === 'draft' && !!e.preorder);
 
 export type Order = {
 	id: number;
@@ -91,6 +98,8 @@ export type Order = {
 	/** Part offerte par l'hôte : le client paie total_cents − offered_cents. */
 	offered_cents: number;
 	offered_pieces: number;
+	/** Passée avant l'ouverture du stand. */
+	preorder: number;
 };
 
 export type Sheet = {

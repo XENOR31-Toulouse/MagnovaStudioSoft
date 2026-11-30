@@ -45,6 +45,9 @@ et les planches A4 payées s'impriment toutes seules. Le plan complet est dans
   quota par invité (compté par téléphone), plafond total, au-delà payant ou refusé. Les commandes offertes
   partent à l'impression sans passer par la caisse ; récapitulatif PDF pour facturer l'hôte. Un texte
   (« Léa & Tom · 12.09.27 ») peut s'imprimer en bandeau sur chaque pièce, aussi sur un marché.
+- **Précommande** (Réglages de l'événement › Précommandes) : avant l'ouverture, le lien client sert déjà à
+  préparer sa commande chez soi. Rien ne s'imprime avant le paiement au stand ; une précommande payée part
+  tout de suite à l'impression. Dans le Direct, les précommandes attendent à part dans « À encaisser ».
 - **Agent d'impression** (`agent/`) : imprime les planches payées avec SumatraPDF en `noscale`,
   garde sa file en cas de coupure réseau, n'imprime jamais deux fois la même demande.
 - **Sécurité / RGPD** : mot de passe argon2, liens d'événement non devinables, photos ré-encodées

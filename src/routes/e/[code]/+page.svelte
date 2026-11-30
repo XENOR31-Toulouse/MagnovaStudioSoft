@@ -114,7 +114,13 @@
 			})
 	);
 	const countFor = (pid: number) => items.filter((i) => i.productId === pid).reduce((s, i) => s + i.copies, 0);
+	// Précommande : on commande avant l'ouverture, on paie au stand le jour J.
+	const canOrder = event.status === 'open' || event.preorder;
+	const opensText = event.opensAt
+		? new Date(event.opensAt).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).replace(':', ' h ').replace(' h 00', ' h')
+		: null;
 	const payText = $derived(
+		event.preorder ? 'Tu paies au stand le jour J, on imprime aussitôt' :
 		event.payment.includes('sumup') && event.payment.includes('cash')
 			? 'Espèces ou carte, au stand'
 			: event.payment.includes('sumup')
@@ -317,7 +323,7 @@
 		<p class="standbar"><a href="/pro/evenements/{stand.eventId}/commandes">‹ Retour au direct</a><span>Pour un client sans téléphone, sans réseau, ou avec une photo papier.</span></p>
 	{/if}
 
-	{#if event.status !== 'open'}
+	{#if !canOrder}
 		<section class="closed">
 			<p class="eyebrow">{event.name}</p>
 			<h1>{event.status === 'draft' ? 'Les commandes ouvrent bientôt.' : 'Les commandes sont terminées.'}</h1>
@@ -347,14 +353,22 @@
 
 		{#if previous.length && step !== 'recap'}
 			<p class="previous">
-				Déjà commandé ici :
+				{event.preorder ? 'Déjà préparé ici :' : 'Déjà commandé ici :'}
 				{#each previous as o, i (o.token)}{i ? ', ' : ' '}<a href="/e/{event.code}/t/{o.token}">n° {ordinal(o.number)}</a>{/each}
 			</p>
 		{/if}
 
 		{#if step === 'format'}
 			<section class="stack">
-				{#if !stand}
+				{#if event.preorder}
+					<h1 class="hero">{opensText ? `Le stand ouvre ${opensText}.` : 'Le stand ouvre bientôt.'}<br /><em>Prépare tes {kindsPhrase(kinds)} dès maintenant.</em></h1>
+					<p class="muted welcome">Chez toi, en Wi-Fi, c’est plus rapide qu’au marché. Tu paies au stand, on imprime aussitôt. Rien à payer en ligne.</p>
+					<ol class="how">
+						<li><strong>Maintenant</strong>Choisis et recadre tes photos</li>
+						<li><strong>Au stand</strong>Donne ton numéro et paie</li>
+						<li><strong>Quelques minutes après</strong>Tes {kindsPhrase(kinds)} sont prêts</li>
+					</ol>
+				{:else if !stand}
 					<h1 class="hero">Vos photos en {kindsPhrase(kinds)},<br /><em>prêts en quelques minutes.</em></h1>
 					{#if event.welcome}<p class="muted welcome">{event.welcome}</p>{/if}
 					<div class="chips">
@@ -503,14 +517,14 @@
 					<p class="muted small">Payée tout de suite, elle part à l’impression comme les autres. « Plus tard » : elle attend dans « À encaisser » du Direct.</p>
 				{:else}
 					{#if tooMany}<p class="error">{event.offeredBy} {offerVerb} {left} pièce{(left ?? 0) > 1 ? 's' : ''} : retires-en {pieces - giftPieces}.</p>{/if}
-					<button class="primary big wide" disabled={!!busy || !firstName.trim() || tooMany}>Valider la commande · {giftCents && !due ? 'offerte' : euros(due)}</button>
+					<button class="primary big wide" disabled={!!busy || !firstName.trim() || tooMany}>{event.preorder ? 'Enregistrer ma précommande' : 'Valider la commande'} · {giftCents && !due ? 'offerte' : euros(due)}</button>
 				{/if}
 			</form>
 		{/if}
 	{/if}
 </main>
 
-{#if event.status === 'open' && products.length && step !== 'recap'}
+{#if canOrder && products.length && step !== 'recap'}
 	<div class="bar">
 		{#if step === 'format'}
 			<p class="muted small center">{packText(current)}</p>
@@ -560,6 +574,47 @@
 {/if}
 
 <style>
+	.how {
+		list-style: none;
+		counter-reset: how;
+		margin: 0;
+		padding: 16px 18px;
+		background: var(--surface);
+		border: 1px solid var(--line);
+		border-radius: 18px;
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+	}
+	.how li {
+		counter-increment: how;
+		display: grid;
+		grid-template-columns: 28px 1fr;
+		column-gap: 12px;
+		font-size: 0.95rem;
+	}
+	.how li::before {
+		content: counter(how);
+		grid-row: span 2;
+		width: 26px;
+		height: 26px;
+		border-radius: 50%;
+		display: grid;
+		place-items: center;
+		background: var(--sand);
+		color: var(--muted);
+		font-size: 0.8rem;
+		font-weight: 700;
+	}
+	.how li:first-child::before {
+		background: var(--accent);
+		color: var(--accent-ink);
+	}
+	.how strong {
+		font-size: 0.72rem;
+		font-weight: 600;
+		color: var(--muted);
+	}
 	.gift {
 		display: flex;
 		flex-direction: column;

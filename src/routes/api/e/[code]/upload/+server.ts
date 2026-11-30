@@ -7,6 +7,7 @@ import { targetPixels } from '#lib/layout.ts';
 import { eventOffer, getEventByCode } from '#lib/server/catalog.ts';
 import { uploadPath } from '#lib/server/orders.ts';
 import { rateLimit } from '#lib/server/security.ts';
+import { takesOrders } from '#lib/types.ts';
 import type { RequestHandler } from './$types';
 
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -16,7 +17,7 @@ export const POST: RequestHandler = async ({ params, request, getClientAddress }
 	if (!rateLimit(`upload:${getClientAddress()}`, 150)) error(429, 'Trop d’envois, réessaie dans une minute.');
 	const event = getEventByCode(params.code);
 	if (!event) error(404, 'Événement introuvable');
-	if (event.status !== 'open') error(403, 'Les commandes ne sont pas ouvertes.');
+	if (!takesOrders(event)) error(403, 'Les commandes ne sont pas ouvertes.');
 
 	const form = await request.formData();
 	const file = form.get('file');

@@ -98,14 +98,20 @@
 	<Brand chip={data.event.name} />
 
 	<section class="ticket" class:ready class:cancelled={o.status === 'cancelled'}>
-		<p class="eyebrow">{ready ? 'Prête, viens la récupérer !' : o.status === 'cancelled' ? 'Commande annulée' : 'Ton numéro'}</p>
+		<p class="eyebrow">{ready ? 'Prête, viens la récupérer !' : o.status === 'cancelled' ? 'Commande annulée' : o.preorder && o.status === 'pending' ? 'Ta précommande' : 'Ton numéro'}</p>
 		<p class="number">{formatNumber(o.number)}</p>
 		<p class="who">
 			{o.first_name} · {o.summary} ·
 			{#if o.offered_cents && data.event.offeredBy}{o.offered_cents >= o.total_cents ? `offert par ${data.event.offeredBy}` : `${euros(o.total_cents - o.offered_cents)} à payer (le reste est offert)`}{:else}{euros(o.total_cents)}{/if}
 		</p>
 		<p class="muted small">
-			{o.status === 'pending' ? 'Montre ce numéro au stand pour payer' : o.status === 'cancelled' ? 'Passe au stand si c’est une erreur' : 'Montre ce numéro au stand'}
+			{o.status === 'pending'
+				? o.preorder
+					? 'Le jour J, montre ce numéro au stand et paie : on l’imprime aussitôt. Garde cette page (ou fais une capture).'
+					: 'Montre ce numéro au stand pour payer'
+				: o.status === 'cancelled'
+					? 'Passe au stand si c’est une erreur'
+					: 'Montre ce numéro au stand'}
 		</p>
 	</section>
 

@@ -96,8 +96,8 @@ export function seasonReport(year: number) {
 
 /** Bilan d'un événement : tout ce qu'affichent les graphiques. */
 export function eventReport(eventId: number) {
-	const orders = all<{ id: number; status: string; total_cents: number; offered_cents: number; offered_pieces: number; guest: string | null; payment_method: string | null; created_at: number; paid_at: number | null; done: number | null; source: string | null }>(
-		`SELECT o.id, o.status, o.total_cents, o.offered_cents, o.offered_pieces, o.guest, o.payment_method, o.created_at, o.paid_at, o.source,
+	const orders = all<{ id: number; status: string; total_cents: number; offered_cents: number; offered_pieces: number; guest: string | null; preorder: number; payment_method: string | null; created_at: number; paid_at: number | null; done: number | null; source: string | null }>(
+		`SELECT o.id, o.status, o.total_cents, o.offered_cents, o.offered_pieces, o.guest, o.preorder, o.payment_method, o.created_at, o.paid_at, o.source,
 		        (SELECT MAX(s.printed_at) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id
 		         JOIN sheets s ON s.id = ss.sheet_id WHERE oi.order_id = o.id) AS done
 		 FROM orders o WHERE o.event_id = ?`,
@@ -118,6 +118,7 @@ export function eventReport(eventId: number) {
 	const unpaid = orders.filter((o) => !o.paid_at).length;
 	const standPaid = paid.filter((o) => o.source === 'stand');
 	const stand = { orders: standPaid.length, revenue: standPaid.reduce((s, o) => s + o.total_cents, 0) };
+	const preorders = { paid: paid.filter((o) => o.preorder).length, unpaid: orders.filter((o) => o.preorder && !o.paid_at).length };
 
 	const formats = all<{ name: string; n: number }>(
 		`SELECT p.name, SUM(oi.copies) AS n FROM order_items oi JOIN orders o ON o.id = oi.order_id
@@ -168,6 +169,7 @@ export function eventReport(eventId: number) {
 		orders: paid.length,
 		unpaid,
 		stand,
+		preorders,
 		total: orders.length,
 		basket: paid.length ? Math.round(revenue / paid.length) : 0,
 		magnets,

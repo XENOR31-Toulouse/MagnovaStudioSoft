@@ -4,7 +4,7 @@ import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { cellOf, packSheet, type Box } from '#lib/packing.ts';
 import { bestPrice } from '#lib/pricing.ts';
-import { FAIL_REASONS, type EventRow, type FailReason, type Order, type PaymentMethod, type Product, type Sheet } from '#lib/types.ts';
+import { FAIL_REASONS, takesOrders, type EventRow, type FailReason, type Order, type PaymentMethod, type Product, type Sheet } from '#lib/types.ts';
 import { DATA_DIR, all, db, get, run, tx } from './db';
 import { eventOffer, getEvent } from './catalog';
 import { eventDir, toAbs, toRel } from './files';
@@ -49,7 +49,7 @@ export function priceItems(eventId: number, items: NewOrder['items']) {
 }
 
 export function createOrder(event: EventRow, input: NewOrder) {
-	if (event.status !== 'open') throw new OrderError("Les commandes ne sont pas ouvertes pour l'instant.");
+	if (!takesOrders(event)) throw new OrderError("Les commandes ne sont pas ouvertes pour l'instant.");
 	const firstName = input.firstName.trim().slice(0, 40);
 	if (!firstName) throw new OrderError('Le prénom est obligatoire.');
 	const email = input.email?.trim().slice(0, 120) || null;
@@ -69,8 +69,8 @@ export function createOrder(event: EventRow, input: NewOrder) {
 		const { n } = get<{ n: number }>('SELECT COALESCE(MAX(number), 0) + 1 AS n FROM orders WHERE event_id = ?', event.id)!;
 		const token = randomBytes(16).toString('base64url');
 		const { id } = run(
-			`INSERT INTO orders (event_id, number, token, first_name, email, total_cents, created_at, source, guest, offered_cents, offered_pieces)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO orders (event_id, number, token, first_name, email, total_cents, created_at, source, guest, offered_cents, offered_pieces, preorder)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			event.id,
 			n,
 			token,
@@ -81,7 +81,8 @@ export function createOrder(event: EventRow, input: NewOrder) {
 			input.source ?? null,
 			guest,
 			gift.cents,
-			gift.pieces
+			gift.pieces,
+			event.status === 'draft' ? 1 : 0
 		);
 		for (const it of input.items)
 			run(
@@ -152,12 +153,14 @@ export async function payOrder(orderId: number, method: PaymentMethod | null) {
 	const order = getOrder(orderId);
 	if (!order) throw new OrderError('Commande introuvable.');
 	if (order.status !== 'pending') throw new OrderError('Commande déjà payée ou annulée.');
+	if (getEvent(order.event_id)!.status === 'draft') throw new OrderError('Précommande : à encaisser une fois l’événement ouvert.');
 	if (method === null && order.total_cents > order.offered_cents) throw new OrderError('Il reste une part à payer.');
 	const event = getEvent(order.event_id)!;
 	tx(() => {
 		run("UPDATE orders SET status = 'paid', payment_method = ?, paid_at = ? WHERE id = ?", method, Date.now(), orderId);
 		const touched = placeOrderOnSheets(orderId, event.id);
-		if (event.print_mode === 'immediate') markReady([...touched]);
+		// Précommande : le client attend au stand, sa planche part tout de suite.
+		if (event.print_mode === 'immediate' || order.preorder) markReady([...touched]);
 		refreshOrderStatuses(event.id);
 	});
 	await finalizeReadySheets();
