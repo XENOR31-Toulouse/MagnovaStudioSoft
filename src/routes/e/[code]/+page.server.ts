@@ -2,9 +2,10 @@ import { error } from '@sveltejs/kit';
 import { targetPixels } from '#lib/layout.ts';
 import { eventOffer, getEventByCode } from '#lib/server/catalog.ts';
 import { waitEstimate } from '#lib/server/progress.ts';
+import { hasSession } from '#lib/server/security.ts';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ params }) => {
+export const load: PageServerLoad = ({ params, url, cookies }) => {
 	const event = getEventByCode(params.code);
 	if (!event) error(404, 'Événement introuvable');
 	return {
@@ -17,6 +18,8 @@ export const load: PageServerLoad = ({ params }) => {
 			payment: event.payment_methods.split(',')
 		},
 		waitMin: event.status === 'open' ? waitEstimate(event.id) : null,
-		products: eventOffer(event.id).map((p) => ({ ...p, target: targetPixels(p) }))
+		products: eventOffer(event.id).map((p) => ({ ...p, target: targetPixels(p) })),
+		// Commande au stand : ouverte depuis le Direct, sur la tablette connectée à l'espace pro.
+		stand: url.searchParams.has('stand') && hasSession(cookies) ? { eventId: event.id } : null
 	};
 };

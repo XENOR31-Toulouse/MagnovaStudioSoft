@@ -154,7 +154,9 @@ const EXTRA_COLUMNS: [table: string, column: string, type: string][] = [
 	['sheet_slots', 'assembled_at', 'INTEGER'],
 	['sheet_slots', 'failed_at', 'INTEGER'],
 	['sheet_slots', 'fail_reason', 'TEXT'],
-	['sheet_slots', 'remake', 'INTEGER NOT NULL DEFAULT 0']
+	['sheet_slots', 'remake', 'INTEGER NOT NULL DEFAULT 0'],
+	// Commande saisie au stand par la tablette (« stand »), sinon par le client lui-même.
+	['orders', 'source', 'TEXT']
 ];
 
 function addColumns(d: DatabaseSync) {

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import Magnet, { HEART_MASK } from '#lib/client/Magnet.svelte';
 	import { beep, chime, enableSound, haptic, liveEvent } from '#lib/client/live.ts';
@@ -75,12 +76,17 @@
 		if (!confirm(`Annuler la commande n° ${formatNumber(n)} ?`)) e.preventDefault();
 	}
 	const minutes = (m: number) => (m < 1 ? 'à l’instant' : `${m} min`);
+	// Retour d'une commande saisie au stand : on la montre.
+	const created = $derived(Number(page.url.searchParams.get('nouvelle')) || null);
 </script>
 
 <svelte:head><title>En direct · {data.event.name}</title></svelte:head>
 
 <div class="toolbar">
 	<input type="search" bind:value={query} placeholder="N° de commande ou prénom…" aria-label="Rechercher une commande" inputmode="search" />
+	{#if data.event.status === 'open'}
+		<a class="btn" href="/e/{data.event.code}?stand" title="Pour un client sans téléphone, sans réseau ou avec une photo papier">+ Commande au stand</a>
+	{/if}
 	<button type="button" onclick={() => { enableSound(); sound = true; }} disabled={sound}>{sound ? '🔔 Son activé' : '🔕 Activer le son'}</button>
 	<form method="POST" action="/pro/evenements/{data.event.id}/planches?/printNow" use:enhance={submitFx}>
 		<button class="primary" disabled={!fillingCount}>🖨 Imprimer maintenant{fillingCount ? ` · ${fillingCount}` : ''}</button>
@@ -91,6 +97,10 @@
 	<p class="notice">Les commandes clients sont fermées pour cet événement.</p>
 {/if}
 {#if form?.error}<p class="error">{form.error}</p>{/if}
+{#if created}
+	{@const o = data.orders.find((x) => x.number === created)}
+	{#if o}<p class="created">Commande {formatNumber(o.number)} de {o.first_name} enregistrée{o.status === 'pending' ? ' : à encaisser.' : ', payée : elle part à l’impression.'}</p>{/if}
+{/if}
 
 <section class="kpis" aria-label="Indicateurs">
 	<div><span class="eyebrow">Encaissé</span><strong>{euros(data.stats.total)}</strong><small>Espèces {euros(data.stats.cash)} · SumUp {euros(data.stats.sumup)}</small></div>
@@ -109,7 +119,7 @@
 	<article class="order" class:late={late(o)}>
 		<header>
 			<span class="num">{formatNumber(o.number)}</span>
-			<span class="who"><strong>{o.first_name}</strong><small>{o.summary} · {euros(o.total_cents)}</small></span>
+			<span class="who"><strong>{o.first_name}{#if o.source === 'stand'} <em class="stand">au stand</em>{/if}</strong><small>{o.summary} · {euros(o.total_cents)}</small></span>
 			<span class="since" title="Temps à cette étape">{late(o) ? '⚠ ' : ''}{minutes(since(o))}</span>
 		</header>
 		<button type="button" class="thumbs" onclick={() => (open = open === o.id ? null : o.id)} aria-expanded={open === o.id} aria-label="Voir les photos">
@@ -225,6 +235,23 @@
 		flex: 1;
 		min-width: 200px;
 		margin: 0;
+	}
+	.created {
+		background: var(--ok-soft);
+		color: var(--ok);
+		padding: 12px 16px;
+		border-radius: 12px;
+		font-weight: 600;
+	}
+	.stand {
+		font-style: normal;
+		font-weight: 500;
+		font-size: 0.7rem;
+		padding: 1px 7px;
+		border-radius: 99px;
+		background: var(--sand);
+		color: var(--muted);
+		vertical-align: 2px;
 	}
 	.notice {
 		background: var(--sand);

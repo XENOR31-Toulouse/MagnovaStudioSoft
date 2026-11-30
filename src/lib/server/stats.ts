@@ -32,8 +32,8 @@ export function liveStats(eventId: number, now = Date.now()) {
 
 /** Bilan d'un événement : tout ce qu'affichent les graphiques. */
 export function eventReport(eventId: number) {
-	const orders = all<{ id: number; status: string; total_cents: number; payment_method: string | null; created_at: number; paid_at: number | null; done: number | null }>(
-		`SELECT o.id, o.status, o.total_cents, o.payment_method, o.created_at, o.paid_at,
+	const orders = all<{ id: number; status: string; total_cents: number; payment_method: string | null; created_at: number; paid_at: number | null; done: number | null; source: string | null }>(
+		`SELECT o.id, o.status, o.total_cents, o.payment_method, o.created_at, o.paid_at, o.source,
 		        (SELECT MAX(s.printed_at) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id
 		         JOIN sheets s ON s.id = ss.sheet_id WHERE oi.order_id = o.id) AS done
 		 FROM orders o WHERE o.event_id = ?`,
@@ -44,6 +44,8 @@ export function eventReport(eventId: number) {
 	const cash = paid.filter((o) => o.payment_method === 'cash').reduce((s, o) => s + o.total_cents, 0);
 	const sumup = paid.filter((o) => o.payment_method === 'sumup').reduce((s, o) => s + o.total_cents, 0);
 	const unpaid = orders.filter((o) => !o.paid_at).length;
+	const standPaid = paid.filter((o) => o.source === 'stand');
+	const stand = { orders: standPaid.length, revenue: standPaid.reduce((s, o) => s + o.total_cents, 0) };
 
 	const formats = all<{ name: string; n: number }>(
 		`SELECT p.name, SUM(oi.copies) AS n FROM order_items oi JOIN orders o ON o.id = oi.order_id
@@ -91,6 +93,7 @@ export function eventReport(eventId: number) {
 		sumup,
 		orders: paid.length,
 		unpaid,
+		stand,
 		total: orders.length,
 		basket: paid.length ? Math.round(revenue / paid.length) : 0,
 		magnets,

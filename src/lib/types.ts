@@ -73,6 +73,7 @@ export type Order = {
 	created_at: number;
 	paid_at: number | null;
 	delivered_at: number | null;
+	source: 'stand' | null;
 };
 
 export type Sheet = {

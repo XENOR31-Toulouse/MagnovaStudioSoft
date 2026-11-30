@@ -31,6 +31,9 @@ et les planches A4 payées s'impriment toutes seules. Le plan complet est dans
 - **Montage** (Planches › Montage) : chaque pièce d'une planche imprimée se coche quand elle est montée ;
   une pièce ratée (bulle, coupe, couleur, photo) repart seule et gratuitement sur la planche suivante,
   la commande reste « en impression » jusqu'à sa sortie. Les pièces refaites ressortent dans le bilan.
+- **Commande au stand** (Direct › + Commande au stand) : la page client en « mode stand » sur la tablette,
+  pour un client sans téléphone ou sans réseau. Photo prise avec la tablette, galerie, ou QR « envoi seul »
+  que le client scanne pour juste envoyer ses photos ; encaissée tout de suite (ou plus tard).
 - **Agent d'impression** (`agent/`) : imprime les planches payées avec SumatraPDF en `noscale`,
   garde sa file en cas de coupure réseau, n'imprime jamais deux fois la même demande.
 - **Sécurité / RGPD** : mot de passe argon2, liens d'événement non devinables, photos ré-encodées

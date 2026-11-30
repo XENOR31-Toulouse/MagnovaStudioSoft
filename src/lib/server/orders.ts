@@ -9,6 +9,7 @@ import { DATA_DIR, all, db, get, run, tx } from './db';
 import { eventOffer, getEvent } from './catalog';
 import { eventDir, toAbs, toRel } from './files';
 import { notify } from './bus';
+import { purgeDrops } from './drops';
 import { sheetPdf } from './pdf';
 import { layoutSlots, sheetSlots, sheetSummary } from './sheets';
 import { getSettings } from './settings';
@@ -23,6 +24,8 @@ export const uploadPath = (eventId: number, productId: number, uploadId: string)
 export type NewOrder = {
 	firstName: string;
 	email?: string | null;
+	/** « stand » : saisie par la tablette du stand pour un client. */
+	source?: 'stand' | null;
 	items: { upload: string; productId: number; copies: number }[];
 };
 
@@ -61,14 +64,15 @@ export function createOrder(event: EventRow, input: NewOrder) {
 		const { n } = get<{ n: number }>('SELECT COALESCE(MAX(number), 0) + 1 AS n FROM orders WHERE event_id = ?', event.id)!;
 		const token = randomBytes(16).toString('base64url');
 		const { id } = run(
-			'INSERT INTO orders (event_id, number, token, first_name, email, total_cents, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+			'INSERT INTO orders (event_id, number, token, first_name, email, total_cents, created_at, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
 			event.id,
 			n,
 			token,
 			firstName,
 			email,
 			total,
-			Date.now()
+			Date.now(),
+			input.source ?? null
 		);
 		for (const it of input.items)
 			run(
@@ -415,6 +419,7 @@ export async function tick(now = Date.now()) {
 		run('UPDATE events SET purged_at = ? WHERE id = ?', now, e.id);
 	}
 
+	await purgeDrops(now);
 	await dailyBackup(now);
 }
 
