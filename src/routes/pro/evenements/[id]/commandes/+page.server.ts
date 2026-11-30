@@ -6,7 +6,7 @@ import { cancelOrder, deliverOrder, markSheetPrintedByHand, OrderError, payOrder
 import { signedMediaUrl } from '#lib/server/security.ts';
 import { getSettings } from '#lib/server/settings.ts';
 import { liveStats } from '#lib/server/stats.ts';
-import type { Order, PaymentMethod, Shape } from '#lib/types.ts';
+import { unitsSummary, type Kind, type Order, type PaymentMethod, type Shape } from '#lib/types.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ params, depends }) => {
@@ -22,8 +22,8 @@ export const load: PageServerLoad = ({ params, depends }) => {
 		 FROM orders o WHERE o.event_id = ? ORDER BY o.number`,
 		id
 	);
-	const items = all<{ order_id: number; image: string; copies: number; product: string; shape: Shape; width_mm: number; height_mm: number; bleed_mm: number }>(
-		`SELECT oi.order_id, oi.image, oi.copies, p.name AS product, p.shape, p.width_mm, p.height_mm, p.bleed_mm
+	const items = all<{ order_id: number; image: string; copies: number; product: string; shape: Shape; kind: Kind; width_mm: number; height_mm: number; bleed_mm: number }>(
+		`SELECT oi.order_id, oi.image, oi.copies, p.name AS product, p.shape, p.kind, p.width_mm, p.height_mm, p.bleed_mm
 		 FROM order_items oi JOIN orders o ON o.id = oi.order_id JOIN products p ON p.id = oi.product_id
 		 WHERE o.event_id = ? ORDER BY oi.id`,
 		id
@@ -76,7 +76,7 @@ export const load: PageServerLoad = ({ params, depends }) => {
 				const [id, status] = x.split(':');
 				return { id: Number(id), status };
 			});
-			return { ...o, sheets, magnets: mine.reduce((s, i) => s + i.copies, 0), photos: mine.map(photo) };
+			return { ...o, sheets, summary: unitsSummary(mine), photos: mine.map(photo) };
 		})
 	};
 };

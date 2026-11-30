@@ -2,6 +2,7 @@ import { fail, redirect } from '@sveltejs/kit';
 import { all, get, run, tx } from '#lib/server/db.ts';
 import { duplicateEvent } from '#lib/server/catalog.ts';
 import { parseEuros, publicUrl } from '#lib/server/files.ts';
+import type { Kind } from '#lib/types.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, url, parent }) => {
@@ -16,8 +17,8 @@ export const load: PageServerLoad = async ({ params, url, parent }) => {
 		id,
 		id
 	)!;
-	const packs = all<{ pack_id: number; product: string; quantity: number; catalog_cents: number; price_cents: number | null }>(
-		`SELECT pp.id AS pack_id, p.name AS product, pp.quantity, pp.price_cents AS catalog_cents, ep.price_cents
+	const packs = all<{ pack_id: number; product: string; kind: Kind; quantity: number; catalog_cents: number; price_cents: number | null }>(
+		`SELECT pp.id AS pack_id, p.name AS product, p.kind, pp.quantity, pp.price_cents AS catalog_cents, ep.price_cents
 		 FROM product_packs pp JOIN products p ON p.id = pp.product_id
 		 LEFT JOIN event_products ep ON ep.pack_id = pp.id AND ep.event_id = ?
 		 WHERE p.active = 1 ORDER BY p.id, pp.quantity`,

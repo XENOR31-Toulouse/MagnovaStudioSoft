@@ -49,7 +49,7 @@
 						<td class="content">{s.summary || '—'}</td>
 						<td>
 							<div class="fill"><div style="width: {Math.round(s.fill * 100)}%"></div></div>
-							<small>{s.used} magnet{s.used > 1 ? 's' : ''} · {Math.round(s.fill * 100)} %</small>
+							<small>{s.used} photo{s.used > 1 ? 's' : ''} · {Math.round(s.fill * 100)} %</small>
 						</td>
 						<td>
 							<span class="badge {s.status}">{STATUS[s.status]}</span>

@@ -4,7 +4,7 @@ import QRCode from 'qrcode';
 import { A4 } from '#lib/layout.ts';
 import { euros } from '#lib/pricing.ts';
 import type { OfferProduct, Shape } from '#lib/types.ts';
-import { formatNumber } from '#lib/types.ts';
+import { formatNumber, kindsPhrase, units } from '#lib/types.ts';
 import type { Settings } from './settings';
 
 const PT = 72 / 25.4; // 1 mm en points PDF
@@ -178,7 +178,10 @@ export async function posterPdf(opts: { name: string; welcome: string; offer: Of
 	while (bold.widthOfTextAtSize(clean(bold, opts.name), size) / PT > W - 20 && size > 12) size--;
 	center(opts.name, y, size, bold);
 	y += 10;
-	center('Tes photos en magnets, en un scan', y, 12, font, GREY);
+	const tagline = `Tes photos en ${kindsPhrase(opts.offer.map((o) => o.kind))}, en un scan`;
+	let tagSize = 12;
+	while (font.widthOfTextAtSize(clean(font, tagline), tagSize) / PT > W - 16 && tagSize > 8) tagSize--;
+	center(tagline, y, tagSize, font, GREY);
 	y += 8;
 	for (const line of wrap(opts.welcome, font, 10, W - 30).slice(0, 4)) {
 		y += 5;
@@ -193,7 +196,7 @@ export async function posterPdf(opts: { name: string; welcome: string; offer: Of
 	center('1. Scanne  ·  2. Choisis tes photos  ·  3. Paie au stand', y, 9, bold);
 	y += 9;
 	for (const prod of opts.offer) {
-		const prices = prod.packs.map((k) => `${k.quantity} magnet${k.quantity > 1 ? 's' : ''} ${euros(k.price_cents)}`).join('  ·  ');
+		const prices = prod.packs.map((k) => `${units(k.quantity, prod.kind)} ${euros(k.price_cents)}`).join('  ·  ');
 		center(`${prod.name} : ${prices}`, y, 9, font);
 		y += 5.5;
 	}

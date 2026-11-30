@@ -3,7 +3,7 @@ import { sheetLayout } from '#lib/layout.ts';
 import { all, run } from '#lib/server/db.ts';
 import { parseEuros } from '#lib/server/files.ts';
 import { getSettings } from '#lib/server/settings.ts';
-import type { Product } from '#lib/types.ts';
+import { KINDS, type Kind, type Product } from '#lib/types.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = () => {
@@ -27,11 +27,13 @@ function readProduct(f: FormData) {
 	const height = num('height_mm');
 	const bleed = num('bleed_mm');
 	const shape = String(f.get('shape'));
+	const kind = String(f.get('kind')) as Kind;
 	if (!name) return 'Nom obligatoire.';
 	if (!(width > 0 && height > 0 && width <= 200 && height <= 287)) return 'Dimensions invalides.';
 	if (!(bleed >= 0 && bleed <= 10)) return 'Fond perdu invalide.';
 	if (!['square', 'round', 'rect', 'heart'].includes(shape)) return 'Forme invalide.';
-	return { name, width, height, bleed, shape };
+	if (!KINDS.includes(kind)) return 'Type de produit invalide.';
+	return { name, width, height, bleed, shape, kind };
 }
 
 export const actions: Actions = {
@@ -39,12 +41,13 @@ export const actions: Actions = {
 		const p = readProduct(await request.formData());
 		if (typeof p === 'string') return fail(400, { error: p });
 		run(
-			'INSERT INTO products (name, width_mm, height_mm, bleed_mm, shape) VALUES (?, ?, ?, ?, ?)',
+			'INSERT INTO products (name, width_mm, height_mm, bleed_mm, shape, kind) VALUES (?, ?, ?, ?, ?, ?)',
 			p.name,
 			p.width,
 			p.height,
 			p.bleed,
-			p.shape
+			p.shape,
+			p.kind
 		);
 	},
 	update: async ({ request }) => {
@@ -52,12 +55,13 @@ export const actions: Actions = {
 		const p = readProduct(f);
 		if (typeof p === 'string') return fail(400, { error: p });
 		run(
-			'UPDATE products SET name = ?, width_mm = ?, height_mm = ?, bleed_mm = ?, shape = ?, active = ? WHERE id = ?',
+			'UPDATE products SET name = ?, width_mm = ?, height_mm = ?, bleed_mm = ?, shape = ?, kind = ?, active = ? WHERE id = ?',
 			p.name,
 			p.width,
 			p.height,
 			p.bleed,
 			p.shape,
+			p.kind,
 			f.get('active') ? 1 : 0,
 			Number(f.get('id'))
 		);

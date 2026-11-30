@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { euros } from '#lib/pricing.ts';
+	import { units } from '#lib/types.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -29,7 +30,7 @@
 		<div class="stats">
 			<div><strong>{data.stats.orders}</strong><span class="muted">commandes payées</span></div>
 			<div><strong>{euros(data.stats.revenue)}</strong><span class="muted">chiffre d’affaires</span></div>
-			<div><strong>{data.stats.magnets}</strong><span class="muted">magnets</span></div>
+			<div><strong>{data.stats.magnets}</strong><span class="muted">pièces</span></div>
 			<div><strong>{data.stats.pending}</strong><span class="muted">à encaisser</span></div>
 		</div>
 		<p style="word-break: break-all"><a href={data.clientUrl} target="_blank">{data.clientUrl}</a></p>
@@ -79,7 +80,7 @@
 					<tr>
 						<td><input type="checkbox" name="on_{p.pack_id}" checked={p.price_cents !== null} aria-label="Proposer ce pack" /></td>
 						<td>{p.product}</td>
-						<td>{p.quantity} magnet{p.quantity > 1 ? 's' : ''}</td>
+						<td>{units(p.quantity, p.kind)}</td>
 						<td><input name="price_{p.pack_id}" inputmode="decimal" value={cents(p.price_cents ?? p.catalog_cents)} style="max-width: 110px" /></td>
 					</tr>
 				{/each}

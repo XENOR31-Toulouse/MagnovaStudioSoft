@@ -95,7 +95,7 @@
 <section class="kpis" aria-label="Indicateurs">
 	<div><span class="eyebrow">Encaissé</span><strong>{euros(data.stats.total)}</strong><small>Espèces {euros(data.stats.cash)} · SumUp {euros(data.stats.sumup)}</small></div>
 	<div><span class="eyebrow">Commandes payées</span><strong>{data.stats.orders}</strong><small class:good={data.stats.lastHour > 0}>{data.stats.lastHour ? `+ ${data.stats.lastHour} la dernière heure` : 'aucune la dernière heure'}</small></div>
-	<div><span class="eyebrow">Magnets</span><strong>{data.stats.magnets}</strong><small>{data.stats.sheets} planche{data.stats.sheets > 1 ? 's' : ''} imprimée{data.stats.sheets > 1 ? 's' : ''}</small></div>
+	<div><span class="eyebrow">Pièces</span><strong>{data.stats.magnets}</strong><small>{data.stats.sheets} planche{data.stats.sheets > 1 ? 's' : ''} imprimée{data.stats.sheets > 1 ? 's' : ''}</small></div>
 	<div>
 		<span class="eyebrow">Attente actuelle</span>
 		<strong>{data.stats.waitMin ? `${data.stats.waitMin} min` : '—'}</strong>
@@ -109,7 +109,7 @@
 	<article class="order" class:late={late(o)}>
 		<header>
 			<span class="num">{formatNumber(o.number)}</span>
-			<span class="who"><strong>{o.first_name}</strong><small>{o.magnets} magnet{o.magnets > 1 ? 's' : ''} · {euros(o.total_cents)}</small></span>
+			<span class="who"><strong>{o.first_name}</strong><small>{o.summary} · {euros(o.total_cents)}</small></span>
 			<span class="since" title="Temps à cette étape">{late(o) ? '⚠ ' : ''}{minutes(since(o))}</span>
 		</header>
 		<button type="button" class="thumbs" onclick={() => (open = open === o.id ? null : o.id)} aria-expanded={open === o.id} aria-label="Voir les photos">

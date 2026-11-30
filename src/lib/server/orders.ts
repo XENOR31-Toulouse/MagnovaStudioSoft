@@ -36,7 +36,7 @@ export function priceItems(eventId: number, items: NewOrder['items']) {
 		const prod = offer.find((p) => p.id === productId);
 		if (!prod) throw new OrderError('Produit indisponible sur cet événement.');
 		const best = bestPrice(n, prod.packs);
-		if (!best) throw new OrderError(`Le nombre de magnets « ${prod.name} » ne correspond à aucun pack.`);
+		if (!best) throw new OrderError(`La quantité de « ${prod.name} » ne correspond à aucun pack.`);
 		total += best.cents;
 	}
 	return total;

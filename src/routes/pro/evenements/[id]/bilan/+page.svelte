@@ -37,8 +37,8 @@
 		<span class="eyebrow">Commandes payées</span><strong>{r.orders}</strong>
 		<small class:bad={r.unpaid > 0}>{r.unpaid ? `${r.unpaid} jamais payée${r.unpaid > 1 ? 's' : ''} (${pct(r.unpaid, r.total)} %)` : 'toutes payées'}</small>
 	</div>
-	<div><span class="eyebrow">Panier moyen</span><strong>{euros(r.basket)}</strong><small>{String(r.perOrder).replace('.', ',')} magnets par client</small></div>
-	<div><span class="eyebrow">Magnets</span><strong>{r.magnets}</strong><small>{r.sheets} planche{r.sheets > 1 ? 's' : ''} imprimée{r.sheets > 1 ? 's' : ''}</small></div>
+	<div><span class="eyebrow">Panier moyen</span><strong>{euros(r.basket)}</strong><small>{String(r.perOrder).replace('.', ',')} pièces par client</small></div>
+	<div><span class="eyebrow">Pièces</span><strong>{r.magnets}</strong><small>{r.sheets} planche{r.sheets > 1 ? 's' : ''} imprimée{r.sheets > 1 ? 's' : ''}</small></div>
 </section>
 
 <div class="grid2">
@@ -69,8 +69,8 @@
 
 	<section class="panel">
 		<h2>Formats vendus</h2>
-		<p class="note">En magnets : utile pour les fournitures et l’usage des presses.</p>
-		<HBars data={r.formats.map((f) => ({ label: f.name, value: f.n }))} unit="magnets" />
+		<p class="note">En pièces : utile pour les fournitures et l’usage des presses.</p>
+		<HBars data={r.formats.map((f) => ({ label: f.name, value: f.n }))} unit="pièces" />
 	</section>
 
 	<section class="panel">
@@ -105,7 +105,7 @@
 			<tr><td>SumUp</td><td>{euros(r.sumup)}</td></tr>
 			<tr><td><strong>Total encaissé</strong></td><td><strong>{euros(r.revenue)}</strong></td></tr>
 			<tr><td>Commandes payées</td><td>{r.orders}</td></tr>
-			<tr><td>Magnets</td><td>{r.magnets}</td></tr>
+			<tr><td>Pièces</td><td>{r.magnets}</td></tr>
 		</tbody>
 	</table>
 	<p>Espèces comptées : ____________ € · Écart : ____________ €</p>

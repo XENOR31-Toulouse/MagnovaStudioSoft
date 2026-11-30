@@ -168,6 +168,13 @@ function migrate(d: DatabaseSync) {
 		}
 		d.exec('PRAGMA user_version = 1');
 	}
+	if (user_version < 2) {
+		// v2 : type d'objet (magnet, badge, porte-clés, décapsuleur). Les produits existants sont des magnets.
+		const cols = d.prepare('PRAGMA table_info(products)').all() as { name: string }[];
+		if (!cols.some((c) => c.name === 'kind'))
+			d.exec(`ALTER TABLE products ADD COLUMN kind TEXT NOT NULL DEFAULT 'magnet' CHECK (kind IN ('magnet', 'badge', 'keychain', 'opener'))`);
+		d.exec('PRAGMA user_version = 2');
+	}
 }
 
 /**

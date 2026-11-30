@@ -3,7 +3,7 @@ import { all, get } from '#lib/server/db.ts';
 import { getEventByCode } from '#lib/server/catalog.ts';
 import { orderSheet } from '#lib/server/progress.ts';
 import { signedMediaUrl } from '#lib/server/security.ts';
-import type { Order, Shape } from '#lib/types.ts';
+import { unitsSummary, type Kind, type Order, type Shape } from '#lib/types.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ params, setHeaders }) => {
@@ -11,8 +11,8 @@ export const load: PageServerLoad = ({ params, setHeaders }) => {
 	const order = event && get<Order>('SELECT * FROM orders WHERE token = ? AND event_id = ?', params.token, event.id);
 	if (!event || !order) error(404, 'Commande introuvable');
 	setHeaders({ 'cache-control': 'no-store' });
-	const items = all<{ image: string; copies: number; shape: Shape; width_mm: number; height_mm: number; bleed_mm: number }>(
-		`SELECT oi.image, oi.copies, p.shape, p.width_mm, p.height_mm, p.bleed_mm
+	const items = all<{ image: string; copies: number; shape: Shape; kind: Kind; width_mm: number; height_mm: number; bleed_mm: number }>(
+		`SELECT oi.image, oi.copies, p.shape, p.kind, p.width_mm, p.height_mm, p.bleed_mm
 		 FROM order_items oi JOIN products p ON p.id = oi.product_id WHERE oi.order_id = ? ORDER BY oi.id`,
 		order.id
 	);
@@ -27,7 +27,7 @@ export const load: PageServerLoad = ({ params, setHeaders }) => {
 			created_at: order.created_at,
 			paid_at: order.paid_at,
 			delivered_at: order.delivered_at,
-			magnets: items.reduce((s, i) => s + i.copies, 0)
+			summary: unitsSummary(items)
 		},
 		sheet: ['paid', 'printing'].includes(order.status) ? orderSheet(order, event) : null,
 		photos: event.purged_at

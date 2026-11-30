@@ -20,7 +20,7 @@ export const GET: RequestHandler = ({ params }) => {
 		const s = String(v);
 		return /[";\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 	};
-	const header = ['Numéro', 'Créée le', 'Prénom', 'Email', 'Magnets', 'Total (€)', 'Statut', 'Paiement', 'Payée le', 'Remise le'];
+	const header = ['Numéro', 'Créée le', 'Prénom', 'Email', 'Pièces', 'Total (€)', 'Statut', 'Paiement', 'Payée le', 'Remise le'];
 	const lines = rows.map((o) =>
 		[
 			formatNumber(o.number),

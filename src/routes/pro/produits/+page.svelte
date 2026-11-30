@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { euros } from '#lib/pricing.ts';
+	import { KINDS, KIND_LABEL, units } from '#lib/types.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -11,8 +12,8 @@
 
 <h1>Produits et packs</h1>
 <p class="muted">
-	Les formats de magnets et leurs prix catalogue. Chaque événement reprend ces packs ; tu peux y ajuster les prix.
-	Le fond perdu dépend de ta presse ou de ton emporte-pièce.
+	Les formats (magnets, badges, porte-clés, décapsuleurs) et leurs prix catalogue. Chaque événement reprend ces packs ;
+	tu peux y ajuster les prix. Le fond perdu dépend de ta presse ou de ton emporte-pièce.
 </p>
 {#if form?.error}<p class="error">{form.error}</p>{/if}
 
@@ -21,6 +22,12 @@
 		<form method="POST" action="?/update" use:enhance={keep} class="row" style="align-items: flex-end">
 			<input type="hidden" name="id" value={p.id} />
 			<label style="flex: 2; min-width: 180px">Nom <input name="name" value={p.name} required /></label>
+			<label class="num">
+				Type
+				<select name="kind" value={p.kind}>
+					{#each KINDS as k (k)}<option value={k}>{KIND_LABEL[k].one}</option>{/each}
+				</select>
+			</label>
 			<label class="num">Largeur (mm) <input name="width_mm" inputmode="decimal" value={p.width_mm} /></label>
 			<label class="num">Hauteur (mm) <input name="height_mm" inputmode="decimal" value={p.height_mm} /></label>
 			<label class="num">Fond perdu (mm) <input name="bleed_mm" inputmode="decimal" value={p.bleed_mm} /></label>
@@ -37,13 +44,13 @@
 			<button class="primary">Enregistrer</button>
 		</form>
 		<p class="muted" style="margin: 0">
-			{#if p.perSheet}{p.perSheet} magnets par planche A4{:else}<span class="error">Ce format ne tient pas sur une planche A4.</span>{/if}
+			{#if p.perSheet}{p.perSheet} par planche A4{:else}<span class="error">Ce format ne tient pas sur une planche A4.</span>{/if}
 		</p>
 		<div class="row">
 			{#each p.packs as k (k.id)}
 				<form method="POST" action="?/deletePack" use:enhance class="pack">
 					<input type="hidden" name="id" value={k.id} />
-					{k.quantity} magnet{k.quantity > 1 ? 's' : ''} · {euros(k.price_cents)}
+					{units(k.quantity, p.kind)} · {euros(k.price_cents)}
 					<button aria-label="Supprimer ce pack" title="Supprimer">×</button>
 				</form>
 			{/each}
@@ -60,7 +67,13 @@
 <form method="POST" action="?/create" class="card stack" use:enhance>
 	<h2>Nouveau format</h2>
 	<div class="row" style="align-items: flex-end">
-		<label style="flex: 2; min-width: 180px">Nom <input name="name" required placeholder="Magnet rond 56 mm" /></label>
+		<label style="flex: 2; min-width: 180px">Nom <input name="name" required placeholder="Badge rond 45 mm" /></label>
+		<label class="num">
+			Type
+			<select name="kind">
+				{#each KINDS as k (k)}<option value={k}>{KIND_LABEL[k].one}</option>{/each}
+			</select>
+		</label>
 		<label class="num">Largeur (mm) <input name="width_mm" inputmode="decimal" required /></label>
 		<label class="num">Hauteur (mm) <input name="height_mm" inputmode="decimal" required /></label>
 		<label class="num">Fond perdu (mm) <input name="bleed_mm" inputmode="decimal" value="2" required /></label>
@@ -70,7 +83,7 @@
 				<option value="square">Carré</option>
 				<option value="rect">Rectangle</option>
 				<option value="round">Rond</option>
-					<option value="heart">Cœur</option>
+				<option value="heart">Cœur</option>
 			</select>
 		</label>
 		<button class="primary">Ajouter</button>
