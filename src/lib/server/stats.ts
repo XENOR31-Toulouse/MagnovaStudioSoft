@@ -1,3 +1,4 @@
+import { FAIL_REASONS, type FailReason } from '#lib/types.ts';
 import { all, get } from './db';
 import { waitEstimate } from './progress';
 
@@ -53,6 +54,13 @@ export function eventReport(eventId: number) {
 	const magnets = formats.reduce((s, f) => s + f.n, 0);
 	const sheets = get<{ n: number }>("SELECT COUNT(*) AS n FROM sheets WHERE event_id = ? AND status = 'printed'", eventId)!.n;
 
+	// Pièces ratées au montage et refaites gratuitement, par raison.
+	const remakes = all<{ reason: FailReason | null; n: number }>(
+		`SELECT ss.fail_reason AS reason, COUNT(*) AS n FROM sheet_slots ss JOIN sheets s ON s.id = ss.sheet_id
+		 WHERE s.event_id = ? AND ss.failed_at IS NOT NULL GROUP BY ss.fail_reason ORDER BY n DESC`,
+		eventId
+	).map((r) => ({ label: r.reason ? FAIL_REASONS[r.reason] : 'Autre', n: r.n }));
+
 	// Commandes payées et attente (paiement → imprimée), heure par heure, sans trou entre la première et la dernière heure.
 	const hoursSeen = paid.map((o) => hourOf(o.paid_at!));
 	const first = hoursSeen.length ? Math.min(...hoursSeen) : 0;
@@ -88,6 +96,7 @@ export function eventReport(eventId: number) {
 		magnets,
 		perOrder: paid.length ? Math.round((magnets / paid.length) * 10) / 10 : 0,
 		sheets,
+		remakes,
 		formats,
 		hourly,
 		prev: prev ? { name: prev.name, revenue: prev.revenue, delta: prev.revenue ? Math.round(((revenue - prev.revenue) / prev.revenue) * 100) : null } : null

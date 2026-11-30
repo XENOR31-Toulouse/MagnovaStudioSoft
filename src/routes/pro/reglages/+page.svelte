@@ -20,7 +20,7 @@
 	<h2>Planches d’impression</h2>
 	<div class="row">
 		<label style="flex: 1; min-width: 150px">Marge de la page (mm) <input name="margin_mm" inputmode="decimal" value={s.margin_mm} /></label>
-		<label style="flex: 1; min-width: 150px">Espacement entre magnets (mm) <input name="spacing_mm" inputmode="decimal" value={s.spacing_mm} /></label>
+		<label style="flex: 1; min-width: 150px">Espacement entre les photos (mm) <input name="spacing_mm" inputmode="decimal" value={s.spacing_mm} /></label>
 	</div>
 	<label style="display: flex; align-items: center"><input type="checkbox" name="crop_marks" checked={s.crop_marks} />Traits de coupe</label>
 	<p class="muted" style="margin: 0">

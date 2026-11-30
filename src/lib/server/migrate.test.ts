@@ -22,6 +22,11 @@ it('ajoute la forme cœur à une base créée avant la v1, sans perdre les donn�
 	const { all, run } = await import('./db');
 	run("INSERT INTO products (name, width_mm, height_mm, shape) VALUES ('Cœur', 57, 53, 'heart')");
 	expect(all<{ name: string }>('SELECT name FROM products ORDER BY id').map((r) => r.name)).toEqual(['Carré', 'Cœur']);
+	// v2 : les anciens produits deviennent des magnets, et on peut créer d'autres objets.
+	expect(all<{ kind: string }>('SELECT kind FROM products WHERE id = 1')[0].kind).toBe('magnet');
+	run("INSERT INTO products (name, width_mm, height_mm, shape, kind) VALUES ('Badge', 45, 45, 'round', 'badge')");
+	expect(() => run("INSERT INTO products (name, width_mm, height_mm, kind) VALUES ('X', 1, 1, 'mug')")).toThrow();
+	run("DELETE FROM products WHERE name = 'Badge'");
 	// La clé étrangère pointe toujours vers products (pas vers une table renommée).
 	expect(all<{ table: string }>('PRAGMA foreign_key_list(product_packs)')[0].table).toBe('products');
 	run('DELETE FROM products WHERE id = 1');

@@ -6,14 +6,16 @@ import { cancelOrder, deliverOrder, markSheetPrintedByHand, OrderError, payOrder
 import { signedMediaUrl } from '#lib/server/security.ts';
 import { getSettings } from '#lib/server/settings.ts';
 import { liveStats } from '#lib/server/stats.ts';
-import type { Order, PaymentMethod, Shape } from '#lib/types.ts';
+import { unitsSummary, type Kind, type Order, type PaymentMethod, type Shape } from '#lib/types.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ params, depends }) => {
 	depends('app:orders');
 	const id = Number(params.id);
-	const orders = all<Order & { sheet_id: number | null; sheet_status: string | null; printed_at: number | null; ready_sheet: number | null; sheet_list: string | null }>(
+	const orders = all<Order & { sheet_id: number | null; sheet_status: string | null; printed_at: number | null; ready_sheet: number | null; sheet_list: string | null; pieces: number; assembled: number }>(
 		`SELECT o.*,
+		   (SELECT COUNT(*) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id WHERE oi.order_id = o.id AND ss.failed_at IS NULL) AS pieces,
+		   (SELECT COUNT(*) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id WHERE oi.order_id = o.id AND ss.failed_at IS NULL AND ss.assembled_at IS NOT NULL) AS assembled,
 		   (SELECT MAX(ss.sheet_id) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id WHERE oi.order_id = o.id) AS sheet_id,
 		   (SELECT s.status FROM sheets s WHERE s.id = (SELECT MAX(ss.sheet_id) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id WHERE oi.order_id = o.id)) AS sheet_status,
 		   (SELECT MAX(s.printed_at) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id JOIN sheets s ON s.id = ss.sheet_id WHERE oi.order_id = o.id) AS printed_at,
@@ -22,8 +24,8 @@ export const load: PageServerLoad = ({ params, depends }) => {
 		 FROM orders o WHERE o.event_id = ? ORDER BY o.number`,
 		id
 	);
-	const items = all<{ order_id: number; image: string; copies: number; product: string; shape: Shape; width_mm: number; height_mm: number; bleed_mm: number }>(
-		`SELECT oi.order_id, oi.image, oi.copies, p.name AS product, p.shape, p.width_mm, p.height_mm, p.bleed_mm
+	const items = all<{ order_id: number; image: string; copies: number; product: string; shape: Shape; kind: Kind; width_mm: number; height_mm: number; bleed_mm: number }>(
+		`SELECT oi.order_id, oi.image, oi.copies, p.name AS product, p.shape, p.kind, p.width_mm, p.height_mm, p.bleed_mm
 		 FROM order_items oi JOIN orders o ON o.id = oi.order_id JOIN products p ON p.id = oi.product_id
 		 WHERE o.event_id = ? ORDER BY oi.id`,
 		id
@@ -76,7 +78,7 @@ export const load: PageServerLoad = ({ params, depends }) => {
 				const [id, status] = x.split(':');
 				return { id: Number(id), status };
 			});
-			return { ...o, sheets, magnets: mine.reduce((s, i) => s + i.copies, 0), photos: mine.map(photo) };
+			return { ...o, sheets, summary: unitsSummary(mine), photos: mine.map(photo) };
 		})
 	};
 };

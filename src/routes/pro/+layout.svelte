@@ -64,7 +64,7 @@
 				</div>
 				<nav aria-label="Événement">
 					{#each eventLinks as [href, label] (href)}
-						<a {href} aria-current={path === href ? 'page' : undefined}>{label}</a>
+						<a {href} aria-current={path === href || (href !== base && path.startsWith(href + '/')) ? 'page' : undefined}>{label}</a>
 					{/each}
 					<a href="/pro/ecran/{event.id}" target="_blank">Écran clients ↗</a>
 				</nav>

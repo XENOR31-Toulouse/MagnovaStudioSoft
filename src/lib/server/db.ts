@@ -108,6 +108,7 @@ export function db() {
 		_db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
 		_db.exec(SCHEMA);
 		migrate(_db);
+		addColumns(_db);
 		seed(_db);
 	}
 	return _db;
@@ -144,6 +145,25 @@ export function tx<T>(fn: () => T): T {
 	}
 }
 
+/**
+ * Colonnes ajoutées après coup, sans numéro de version : chacune est ajoutée si elle manque.
+ * (Une colonne nouvelle va ici ; une table nouvelle va dans SCHEMA.)
+ */
+const EXTRA_COLUMNS: [table: string, column: string, type: string][] = [
+	// Montage : pièce montée, ratée (à refaire), ou refaite gratuitement.
+	['sheet_slots', 'assembled_at', 'INTEGER'],
+	['sheet_slots', 'failed_at', 'INTEGER'],
+	['sheet_slots', 'fail_reason', 'TEXT'],
+	['sheet_slots', 'remake', 'INTEGER NOT NULL DEFAULT 0']
+];
+
+function addColumns(d: DatabaseSync) {
+	for (const [table, column, type] of EXTRA_COLUMNS) {
+		const cols = d.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+		if (!cols.some((c) => c.name === column)) d.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+	}
+}
+
 /** Mises à jour de schéma des bases déjà créées (PRAGMA user_version). */
 function migrate(d: DatabaseSync) {
 	const { user_version } = d.prepare('PRAGMA user_version').get() as { user_version: number };
@@ -167,6 +187,13 @@ function migrate(d: DatabaseSync) {
 			}
 		}
 		d.exec('PRAGMA user_version = 1');
+	}
+	if (user_version < 2) {
+		// v2 : type d'objet (magnet, badge, porte-clés, décapsuleur). Les produits existants sont des magnets.
+		const cols = d.prepare('PRAGMA table_info(products)').all() as { name: string }[];
+		if (!cols.some((c) => c.name === 'kind'))
+			d.exec(`ALTER TABLE products ADD COLUMN kind TEXT NOT NULL DEFAULT 'magnet' CHECK (kind IN ('magnet', 'badge', 'keychain', 'opener'))`);
+		d.exec('PRAGMA user_version = 2');
 	}
 }
 

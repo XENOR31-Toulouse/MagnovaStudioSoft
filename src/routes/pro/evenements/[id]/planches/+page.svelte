@@ -49,7 +49,7 @@
 						<td class="content">{s.summary || '—'}</td>
 						<td>
 							<div class="fill"><div style="width: {Math.round(s.fill * 100)}%"></div></div>
-							<small>{s.used} magnet{s.used > 1 ? 's' : ''} · {Math.round(s.fill * 100)} %</small>
+							<small>{s.used} photo{s.used > 1 ? 's' : ''} · {Math.round(s.fill * 100)} %</small>
 						</td>
 						<td>
 							<span class="badge {s.status}">{STATUS[s.status]}</span>
@@ -57,6 +57,11 @@
 						</td>
 						<td>
 							<div class="row" style="justify-content: flex-end">
+								{#if s.status === 'printed'}
+									<a class="btn" class:primary={s.assembled < s.pieces} href="/pro/evenements/{data.event.id}/planches/{s.id}">
+										Montage · {s.assembled}/{s.pieces}{s.redo ? ` · ${s.redo} à refaire` : ''}
+									</a>
+								{/if}
 								{#if s.pdf_path}<a class="btn" href="/pro/planches/{s.id}" target="_blank">PDF</a>{/if}
 								{#if s.status === 'filling' && s.used > 0}
 									<form method="POST" action="?/send" use:enhance>
@@ -73,7 +78,7 @@
 								{#if s.status !== 'filling'}
 									<form method="POST" action="?/reprint" use:enhance>
 										<input type="hidden" name="id" value={s.id} />
-										<button>Réimprimer</button>
+										<button title="Toute la planche. Pour une seule pièce ratée : Montage › À refaire">Réimprimer tout</button>
 									</form>
 								{/if}
 							</div>

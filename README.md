@@ -28,6 +28,9 @@ et les planches A4 payées s'impriment toutes seules. Le plan complet est dans
   s'illumine, avec un son), et ceux en impression.
 - **Planches** : A4 à 300 dpi en taille réelle, fond perdu, traits de coupe, numéro de commande
   sous chaque magnet. Trois modes : délai maximum (par défaut), planche pleine, immédiat.
+- **Montage** (Planches › Montage) : chaque pièce d'une planche imprimée se coche quand elle est montée ;
+  une pièce ratée (bulle, coupe, couleur, photo) repart seule et gratuitement sur la planche suivante,
+  la commande reste « en impression » jusqu'à sa sortie. Les pièces refaites ressortent dans le bilan.
 - **Agent d'impression** (`agent/`) : imprime les planches payées avec SumatraPDF en `noscale`,
   garde sa file en cas de coupure réseau, n'imprime jamais deux fois la même demande.
 - **Sécurité / RGPD** : mot de passe argon2, liens d'événement non devinables, photos ré-encodées

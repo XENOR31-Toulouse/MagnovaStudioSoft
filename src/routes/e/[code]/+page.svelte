@@ -15,7 +15,7 @@
 		type Crop
 	} from '#lib/client/photo.ts';
 	import { bestPrice, euros, missingToComplete, packNudge } from '#lib/pricing.ts';
-	import { SHAPE_LABEL } from '#lib/types.ts';
+	import { KINDS, kindsPhrase, productTitle, units, unitsSummary } from '#lib/types.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -66,7 +66,10 @@
 			.filter((l) => l.n > 0)
 	);
 	const total = $derived(lines.reduce((s, l) => s + (l.best?.cents ?? 0), 0));
-	const count = $derived(lines.reduce((s, l) => s + l.n, 0));
+	const countText = $derived(unitsSummary(lines.map((l) => ({ kind: l.p.kind, copies: l.n }))) || '0 photo');
+	// Plusieurs types d'objets (magnets, badges…) : rangés par type sur l'écran du choix.
+	const kinds = KINDS.filter((k) => products.some((p) => p.kind === k));
+	const byKind = [...products].sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
 	const valid = $derived(lines.length > 0 && lines.every((l) => l.best));
 	// Une commande peut mélanger les formats : les photos sont groupées par format, chacun avec son prix.
 	const groups = $derived(
@@ -201,7 +204,7 @@
 		p.shape === 'round' ? `${p.width_mm} mm` : `${p.width_mm} × ${p.height_mm} mm`;
 	const fromPrice = (p: Product) => Math.min(...p.packs.map((k) => k.price_cents));
 	const packText = (p: Product) =>
-		p.packs.map((k) => `${k.quantity} magnet${k.quantity > 1 ? 's' : ''} ${euros(k.price_cents)}`).join(' · ');
+		p.packs.map((k) => `${units(k.quantity, p.kind)} ${euros(k.price_cents)}`).join(' · ');
 	const sample = (pid: number) => (items.find((i) => i.productId === pid) ?? items[0])?.thumb ?? null;
 	const ordinal = (n: number) => String(n).padStart(3, '0');
 </script>
@@ -243,7 +246,7 @@
 
 		{#if step === 'format'}
 			<section class="stack">
-				<h1 class="hero">Vos photos en magnets,<br /><em>prêts en quelques minutes.</em></h1>
+				<h1 class="hero">Vos photos en {kindsPhrase(kinds)},<br /><em>prêts en quelques minutes.</em></h1>
 				{#if event.welcome}<p class="muted welcome">{event.welcome}</p>{/if}
 				<div class="chips">
 					{#if waitMin}<span class="chip live"><i></i>Attente actuelle ~ {waitMin} min</span>{/if}
@@ -251,12 +254,12 @@
 				</div>
 				<p class="eyebrow">Choisis ton format</p>
 				<div class="formats">
-					{#each products as p (p.id)}
+					{#each byKind as p (p.id)}
 						{@const s = previewSize(p, 84, true)}
 						<button type="button" class="format" class:on={p.id === productId} aria-pressed={p.id === productId} onclick={() => (productId = p.id)}>
 							<span class="stage"><Magnet shape={p.shape} w={s.w} h={s.h} src={sample(p.id)} trim={trimOf(p)} /></span>
 							<span class="info">
-								<span class="fname">{SHAPE_LABEL[p.shape]}</span>
+								<span class="fname">{productTitle(p)}</span>
 								<span class="muted small">{dims(p)}</span>
 								<span class="from">dès {euros(fromPrice(p))}</span>
 							</span>
@@ -278,9 +281,9 @@
 				{#each groups as g (g.p.id)}
 					<div class="group">
 						<div class="ghead">
-							<h2>{SHAPE_LABEL[g.p.shape]} <span class="muted">{dims(g.p)}</span></h2>
+							<h2>{productTitle(g.p)} <span class="muted">{dims(g.p)}</span></h2>
 							{#if g.line}
-								<span class="gsum">{g.line.n} magnet{g.line.n > 1 ? 's' : ''}{g.line.best ? ` · ${euros(g.line.best.cents)}` : ''}</span>
+								<span class="gsum">{units(g.line.n, g.p.kind)}{g.line.best ? ` · ${euros(g.line.best.cents)}` : ''}</span>
 							{/if}
 						</div>
 
@@ -288,7 +291,7 @@
 							<div class="nudge">
 								<div>
 									<strong>1 photo de plus = seulement +{euros(g.nudge.extra)}</strong>
-									<span>{g.nudge.count} magnets pour {euros(g.nudge.total)} au lieu de {euros(g.nudge.without)}</span>
+									<span>{units(g.nudge.count, g.p.kind)} pour {euros(g.nudge.total)} au lieu de {euros(g.nudge.without)}</span>
 								</div>
 								<button type="button" class="primary" onclick={() => { productId = g.p.id; picker?.click(); }}>+ Photo</button>
 							</div>
@@ -316,7 +319,7 @@
 								<button type="button" onclick={() => { productId = g.p.id; picker?.click(); }} disabled={!!busy}>
 									<span class="plus">+</span>
 									<strong>{g.list.length ? 'Ajouter des photos' : 'Ajoute tes photos'}</strong>
-									<span class="muted small">{SHAPE_LABEL[g.p.shape].toLowerCase()} {dims(g.p)} · appareil ou galerie</span>
+									<span class="muted small">{productTitle(g.p).toLowerCase()} {dims(g.p)} · appareil ou galerie</span>
 								</button>
 							</li>
 						</ul>
@@ -327,7 +330,7 @@
 				{#if steps[0] === 'format'}
 					<button type="button" class="another" onclick={() => (step = 'format')}>
 						<span class="plus">+</span> Ajouter un autre format
-						<span class="muted small">rond, cœur, rectangle… dans la même commande</span>
+						<span class="muted small">{kinds.length > 1 ? 'autre objet, autre forme…' : 'rond, cœur, rectangle…'} dans la même commande</span>
 					</button>
 				{/if}
 				{#if busy}<p class="muted" aria-live="polite">{busy}</p>{/if}
@@ -350,7 +353,7 @@
 					</div>
 					{#each lines as l (l.p.id)}
 						<div class="line">
-							<span>{SHAPE_LABEL[l.p.shape]} {dims(l.p)}<br /><small class="muted">{l.n} magnet{l.n > 1 ? 's' : ''}</small></span>
+							<span>{productTitle(l.p)} {dims(l.p)}<br /><small class="muted">{units(l.n, l.p.kind)}</small></span>
 							<span>{euros(l.best?.cents ?? 0)}</span>
 						</div>
 					{/each}
@@ -381,12 +384,12 @@
 				<button class="primary big wide" onclick={() => (step = 'photos')}>Voir mes photos</button>
 			{:else}
 				<button class="primary big wide" onclick={() => picker?.click()}>
-					Ajouter des photos · {SHAPE_LABEL[current.shape].toLowerCase()} {dims(current)}
+					Ajouter des photos · {productTitle(current).toLowerCase()} {dims(current)}
 				</button>
 			{/if}
 		{:else}
 			<div class="sum">
-				<span class="muted small">{count} magnet{count > 1 ? 's' : ''}</span>
+				<span class="muted small">{countText}</span>
 				<strong class="serif">{euros(total)}</strong>
 				{#if lines.some((l) => l.missing)}<small class="warn">Un pack est incomplet</small>{/if}
 			</div>

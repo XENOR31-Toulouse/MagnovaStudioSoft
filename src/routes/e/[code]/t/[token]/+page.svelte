@@ -30,7 +30,7 @@
 				rank > 2
 					? 'Terminée'
 					: o.status === 'printing' || data.sheet?.status === 'ready'
-						? 'Tes magnets sortent de l’imprimante'
+						? 'Ta commande sort de l’imprimante'
 						: data.sheet?.etaMin
 							? `Ta planche part dans ~ ${data.sheet.etaMin} min`
 							: rank === 2
@@ -95,7 +95,7 @@
 	<section class="ticket" class:ready class:cancelled={o.status === 'cancelled'}>
 		<p class="eyebrow">{ready ? 'Prête, viens la récupérer !' : o.status === 'cancelled' ? 'Commande annulée' : 'Ton numéro'}</p>
 		<p class="number">{formatNumber(o.number)}</p>
-		<p class="who">{o.first_name} · {o.magnets} magnet{o.magnets > 1 ? 's' : ''} · {euros(o.total_cents)}</p>
+		<p class="who">{o.first_name} · {o.summary} · {euros(o.total_cents)}</p>
 		<p class="muted small">
 			{o.status === 'pending' ? 'Montre ce numéro au stand pour payer' : o.status === 'cancelled' ? 'Passe au stand si c’est une erreur' : 'Montre ce numéro au stand'}
 		</p>
@@ -112,7 +112,7 @@
 						<span class="sub">{step.sub}</span>
 						{#if i === 2 && st === 'now' && data.sheet && data.sheet.status === 'filling'}
 							<span class="fill"><span style="width: {Math.round(data.sheet.fill * 100)}%"></span></span>
-							<span class="sub">Planche en cours remplie à {Math.round(data.sheet.fill * 100)} % ({data.sheet.magnets} magnets)</span>
+							<span class="sub">Planche en cours remplie à {Math.round(data.sheet.fill * 100)} % ({data.sheet.magnets} photo{data.sheet.magnets > 1 ? 's' : ''})</span>
 						{/if}
 					</div>
 				</li>
@@ -132,7 +132,7 @@
 	{/if}
 
 	{#if data.photos.length}
-		<p class="eyebrow">Tes magnets</p>
+		<p class="eyebrow">Tes photos</p>
 		<div class="photos">
 			{#each data.photos as ph, i (i)}
 				{@const w = ph.ratio >= 1 ? 64 : Math.round(64 * ph.ratio)}
@@ -145,7 +145,7 @@
 		</div>
 	{/if}
 
-	<p class="center"><a href="/e/{data.event.code}">Commander d’autres magnets</a></p>
+	<p class="center"><a href="/e/{data.event.code}">Commander à nouveau</a></p>
 </main>
 
 <style>

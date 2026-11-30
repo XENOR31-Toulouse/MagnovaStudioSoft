@@ -1,6 +1,33 @@
 export type Shape = 'square' | 'round' | 'rect' | 'heart';
 
 export const SHAPE_LABEL: Record<Shape, string> = { square: 'Carré', rect: 'Rectangle', round: 'Rond', heart: 'Cœur' };
+
+/** Type d'objet fabriqué à partir de la photo : même impression, autre montage. */
+export type Kind = 'magnet' | 'badge' | 'keychain' | 'opener';
+export const KINDS: Kind[] = ['magnet', 'badge', 'keychain', 'opener'];
+export const KIND_LABEL: Record<Kind, { one: string; many: string }> = {
+	magnet: { one: 'magnet', many: 'magnets' },
+	badge: { one: 'badge', many: 'badges' },
+	keychain: { one: 'porte-clés', many: 'porte-clés' },
+	opener: { one: 'décapsuleur', many: 'décapsuleurs' }
+};
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+/** « 1 badge », « 3 magnets ». */
+export const units = (n: number, kind: Kind) => `${n} ${n > 1 ? KIND_LABEL[kind].many : KIND_LABEL[kind].one}`;
+/** « Badge rond », « Porte-clés cœur ». */
+export const productTitle = (p: { kind: Kind; shape: Shape }) => `${cap(KIND_LABEL[p.kind].one)} ${SHAPE_LABEL[p.shape].toLowerCase()}`;
+/** « 2 magnets · 1 badge » : le contenu d'une commande, type par type. */
+export function unitsSummary(items: { kind: Kind; copies: number }[]) {
+	const n = new Map<Kind, number>();
+	for (const i of items) n.set(i.kind, (n.get(i.kind) ?? 0) + i.copies);
+	return KINDS.filter((k) => n.has(k)).map((k) => units(n.get(k)!, k)).join(' · ');
+}
+/** « magnets », « magnets et badges », « magnets, badges et porte-clés ». */
+export function kindsPhrase(kinds: Kind[]) {
+	const list = KINDS.filter((k) => kinds.includes(k)).map((k) => KIND_LABEL[k].many);
+	if (!list.length) return KIND_LABEL.magnet.many;
+	return list.length === 1 ? list[0] : `${list.slice(0, -1).join(', ')} et ${list.at(-1)}`;
+}
 export type EventStatus = 'draft' | 'open' | 'closed';
 export type PrintMode = 'full' | 'delay' | 'immediate';
 export type OrderStatus = 'pending' | 'paid' | 'printing' | 'printed' | 'delivered' | 'cancelled';
@@ -14,6 +41,7 @@ export type Product = {
 	height_mm: number;
 	bleed_mm: number;
 	shape: Shape;
+	kind: Kind;
 	active: number;
 };
 
@@ -79,5 +107,9 @@ export const PAYMENT_LABEL: Record<PaymentMethod, string> = {
 	sumup: 'SumUp',
 	stripe: 'Stripe'
 };
+
+/** Pourquoi une pièce est à refaire (montage), pour le bilan des pertes. */
+export const FAIL_REASONS = { bubble: 'Bulle', cut: 'Coupe', color: 'Couleur', photo: 'Photo', other: 'Autre' } as const;
+export type FailReason = keyof typeof FAIL_REASONS;
 
 export const formatNumber = (n: number) => String(n).padStart(3, '0');

@@ -2,7 +2,7 @@
 
 <main class="wrap stack" style="max-width: 640px">
 	<h1>Confidentialité</h1>
-	<p>Magnova imprime des magnets à partir des photos que tu envoies. Voici ce que nous faisons de tes données.</p>
+	<p>Magnova fabrique des magnets, badges et porte-clés à partir des photos que tu envoies. Voici ce que nous faisons de tes données.</p>
 	<h2>Ce que nous gardons</h2>
 	<ul>
 		<li>Tes photos recadrées, uniquement pour imprimer ta commande.</li>
