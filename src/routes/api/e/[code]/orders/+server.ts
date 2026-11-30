@@ -21,7 +21,8 @@ export const POST: RequestHandler = async ({ params, request, getClientAddress, 
 				upload: String(i.upload),
 				productId: Number(i.productId),
 				copies: Number(i.copies)
-			}))
+			})),
+			guest: typeof b.guest === 'string' ? b.guest : null
 		};
 		if (b.stand && hasSession(cookies)) {
 			body.source = 'stand';
@@ -32,10 +33,13 @@ export const POST: RequestHandler = async ({ params, request, getClientAddress, 
 	}
 	try {
 		const o = createOrder(event, body);
-		// Encaissement refusé (ex. format trop grand) : la commande existe, elle attend dans « À encaisser ».
-		if (pay) await payOrder(o.id, pay).catch((e) => {
-			if (!(e instanceof OrderError)) throw e;
-		});
+		// Entièrement offerte : payée sans passer par la caisse. Sinon, encaissement immédiat demandé au stand.
+		// Refusé (ex. format trop grand) : la commande existe quand même et attend dans « À encaisser ».
+		const gift = o.offered > 0 && o.due === 0;
+		if (gift || pay)
+			await payOrder(o.id, gift ? null : pay).catch((e) => {
+				if (!(e instanceof OrderError)) throw e;
+			});
 		return json({ token: o.token, number: o.number, ...(body.source ? { eventId: event.id } : {}) });
 	} catch (e) {
 		if (e instanceof OrderError) error(400, e.message);

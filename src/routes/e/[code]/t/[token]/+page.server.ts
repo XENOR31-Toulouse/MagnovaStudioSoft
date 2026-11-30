@@ -17,11 +17,12 @@ export const load: PageServerLoad = ({ params, setHeaders }) => {
 		order.id
 	);
 	return {
-		event: { name: event.name, code: event.code },
+		event: { name: event.name, code: event.code, offeredBy: event.offered_by },
 		order: {
 			number: order.number,
 			first_name: order.first_name,
 			total_cents: order.total_cents,
+			offered_cents: order.offered_cents,
 			status: order.status,
 			payment_method: order.payment_method,
 			created_at: order.created_at,

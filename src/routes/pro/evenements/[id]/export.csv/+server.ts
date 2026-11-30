@@ -20,7 +20,7 @@ export const GET: RequestHandler = ({ params }) => {
 		const s = String(v);
 		return /[";\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 	};
-	const header = ['Numéro', 'Créée le', 'Prénom', 'Email', 'Pièces', 'Total (€)', 'Statut', 'Paiement', 'Payée le', 'Remise le'];
+	const header = ['Numéro', 'Créée le', 'Prénom', 'Email', 'Pièces', 'Total (€)', 'Offert (€)', 'Statut', 'Paiement', 'Payée le', 'Remise le'];
 	const lines = rows.map((o) =>
 		[
 			formatNumber(o.number),
@@ -29,6 +29,7 @@ export const GET: RequestHandler = ({ params }) => {
 			o.email ?? '',
 			o.magnets,
 			(o.total_cents / 100).toFixed(2).replace('.', ','),
+			(o.offered_cents / 100).toFixed(2).replace('.', ','),
 			ORDER_STATUS_LABEL[o.status],
 			o.payment_method ? PAYMENT_LABEL[o.payment_method] : '',
 			dt(o.paid_at),

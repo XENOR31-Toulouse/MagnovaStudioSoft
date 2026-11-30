@@ -57,12 +57,13 @@ export type SheetCell = {
  * Planche A4 à 300 dpi, en taille réelle, formats mélangés : chaque case contient l'image avec son fond perdu.
  * Traits de coupe aux coins des carrés et rectangles (les ronds et cœurs sont découpés à l'emporte-pièce).
  */
-export async function sheetPdf(opts: { title: string; settings: Settings; cells: SheetCell[] }) {
+export async function sheetPdf(opts: { title: string; settings: Settings; cells: SheetCell[]; caption?: string | null }) {
 	const { settings } = opts;
 	const doc = await PDFDocument.create();
 	doc.setTitle(opts.title);
 	const page = doc.addPage([A4.w * PT, A4.h * PT]);
 	const font = await doc.embedFont(StandardFonts.Helvetica);
+	const serif = opts.caption ? await doc.embedFont(StandardFonts.TimesRomanItalic) : null;
 	const p = mmPage(page, A4.h);
 
 	const images = new Map<string, PDFImage>();
@@ -76,6 +77,7 @@ export async function sheetPdf(opts: { title: string; settings: Settings; cells:
 			images.set(c.image, img);
 		}
 		p.image(img, c.x, c.y, c.w, c.h);
+		if (opts.caption && serif) captionBand(page, serif, opts.caption, c);
 
 		// Numéro de commande en petit sous la case, pour trier les magnets après découpe.
 		if (settings.spacing_mm >= 1.5) {
@@ -101,6 +103,67 @@ export async function sheetPdf(opts: { title: string; settings: Settings; cells:
 
 	// Titre en tout petit au bord haut, au-dessus des cases (si la marge le permet).
 	if (settings.margin_mm >= 3.5) p.text(opts.title, settings.margin_mm, Math.min(2.8, settings.margin_mm - 1.8), 5, font, GREY);
+	return doc.save();
+}
+
+const CAPTION = rgb(0x70 / 255, 0x3d / 255, 0x48 / 255); // bordeaux Magnova
+
+/**
+ * Bandeau blanc en bas de la pièce avec le texte de l'événement (« Léa & Tom · 12.09.27 »).
+ * Il descend jusque dans le fond perdu ; sur un rond ou un cœur, le texte reste dans la largeur utile.
+ */
+function captionBand(page: PDFPage, font: PDFFont, caption: string, c: SheetCell) {
+	const text = clean(font, caption);
+	const finishedW = c.w - 2 * c.bleed_mm;
+	const finishedH = c.h - 2 * c.bleed_mm;
+	const curved = c.shape === 'round' || c.shape === 'heart';
+	const band = finishedH * (curved ? 0.24 : 0.17);
+	const top = c.y + c.bleed_mm + finishedH - band; // haut du bandeau, en mm depuis le haut de la page
+	const bottom = c.y + c.h; // jusqu'au bas de la case, fond perdu compris
+	page.drawRectangle({ x: c.x * PT, y: (A4.h - bottom) * PT, width: c.w * PT, height: (bottom - top) * PT, color: rgb(1, 1, 1), opacity: 0.9 });
+	const maxW = finishedW * (curved ? 0.56 : 0.88) * PT;
+	const size = Math.min(band * PT * 0.5, maxW / Math.max(1, font.widthOfTextAtSize(text, 1)));
+	const w = font.widthOfTextAtSize(text, size);
+	const baseline = top + band * (curved ? 0.42 : 0.5) + (size / PT) * 0.35;
+	page.drawText(text, { x: (c.x + c.w / 2) * PT - w / 2, y: (A4.h - baseline) * PT, size, font, color: CAPTION });
+}
+
+/** Récapitulatif d'un événement offert, pour facturer l'hôte (mariés, entreprise). */
+export async function offeredRecapPdf(opts: {
+	event: string;
+	date: string;
+	host: string;
+	rows: [label: string, value: string][];
+	formats: { name: string; n: number }[];
+}) {
+	const doc = await PDFDocument.create();
+	doc.setTitle(`Récapitulatif · ${opts.event}`);
+	const page = doc.addPage([A4.w * PT, A4.h * PT]);
+	const font = await doc.embedFont(StandardFonts.Helvetica);
+	const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+	const serif = await doc.embedFont(StandardFonts.TimesRoman);
+	const p = mmPage(page, A4.h);
+	p.text('MAGNOVA STUDIO', 20, 22, 9, bold, GREY);
+	p.text(`Récapitulatif · ${opts.event}`, 20, 36, 22, serif);
+	p.text(`${opts.date} · offert par ${opts.host}`, 20, 45, 11, font, GREY);
+	let y = 62;
+	for (const [label, value] of opts.rows) {
+		p.text(label, 20, y, 11, font);
+		p.text(value, 130, y, 11, bold);
+		p.line(20, y + 3, 190, y + 3, 0.2);
+		y += 10;
+	}
+	if (opts.formats.length) {
+		y += 8;
+		p.text('Pièces par format', 20, y, 12, bold);
+		y += 9;
+		for (const f of opts.formats) {
+			p.text(f.name, 24, y, 10, font);
+			p.text(String(f.n), 130, y, 10, font);
+			y += 7;
+		}
+	}
+	p.text('Merci ! Les photos sont supprimées après l’événement (RGPD).', 20, 280, 9, font, GREY);
 	return doc.save();
 }
 

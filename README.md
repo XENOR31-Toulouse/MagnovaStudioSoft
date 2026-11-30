@@ -41,6 +41,10 @@ et les planches A4 payées s'impriment toutes seules. Le plan complet est dans
 - **Saison et rentabilité** : prix de l'emplacement et heures de stand dans l'événement, coût matière
   par pièce dans Produits. Le bilan gagne une tuile Marge ; la page Saison donne, année par année, la marge
   et les euros par heure de stand de chaque événement, avec celui à refaire et celui à revoir.
+- **Mariages et entreprises** (Réglages de l'événement › Pièces offertes) : « offert par Léa & Tom »,
+  quota par invité (compté par téléphone), plafond total, au-delà payant ou refusé. Les commandes offertes
+  partent à l'impression sans passer par la caisse ; récapitulatif PDF pour facturer l'hôte. Un texte
+  (« Léa & Tom · 12.09.27 ») peut s'imprimer en bandeau sur chaque pièce, aussi sur un marché.
 - **Agent d'impression** (`agent/`) : imprime les planches payées avec SumatraPDF en `noscale`,
   garde sa file en cas de coupure réseau, n'imprime jamais deux fois la même demande.
 - **Sécurité / RGPD** : mot de passe argon2, liens d'événement non devinables, photos ré-encodées

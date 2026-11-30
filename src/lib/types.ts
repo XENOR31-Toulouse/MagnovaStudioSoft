@@ -62,6 +62,14 @@ export type EventRow = {
 	purged_at: number | null;
 	stand_fee_cents: number | null;
 	stand_hours: number | null;
+	/** « Léa & Tom » : l'hôte qui offre les pièces (null = les clients paient). */
+	offered_by: string | null;
+	offered_per_guest: number | null;
+	offered_cap: number | null;
+	/** Au-delà du quota : 1 = payant au stand, 0 = refusé. */
+	offered_extra: number;
+	/** Texte imprimé en bandeau sur chaque pièce (« Léa & Tom · 12.09.27 »). */
+	caption: string | null;
 };
 
 export type Order = {
@@ -78,6 +86,11 @@ export type Order = {
 	paid_at: number | null;
 	delivered_at: number | null;
 	source: 'stand' | null;
+	/** Téléphone de l'invité (identifiant tiré au hasard), pour le quota de pièces offertes. */
+	guest: string | null;
+	/** Part offerte par l'hôte : le client paie total_cents − offered_cents. */
+	offered_cents: number;
+	offered_pieces: number;
 };
 
 export type Sheet = {

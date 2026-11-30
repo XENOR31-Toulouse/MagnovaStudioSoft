@@ -119,7 +119,10 @@
 	<article class="order" class:late={late(o)}>
 		<header>
 			<span class="num">{formatNumber(o.number)}</span>
-			<span class="who"><strong>{o.first_name}{#if o.source === 'stand'} <em class="stand">au stand</em>{/if}</strong><small>{o.summary} · {euros(o.total_cents)}</small></span>
+			<span class="who">
+				<strong>{o.first_name}{#if o.source === 'stand'} <em class="stand">au stand</em>{/if}{#if o.offered_cents} <em class="stand gift">offert</em>{/if}</strong>
+				<small>{o.summary} · {o.offered_cents >= o.total_cents ? 'offerte' : euros(o.total_cents - o.offered_cents)}{o.offered_cents && o.offered_cents < o.total_cents ? ` (+ ${euros(o.offered_cents)} offerts)` : ''}</small>
+			</span>
 			<span class="since" title="Temps à cette étape">{late(o) ? '⚠ ' : ''}{minutes(since(o))}</span>
 		</header>
 		<button type="button" class="thumbs" onclick={() => (open = open === o.id ? null : o.id)} aria-expanded={open === o.id} aria-label="Voir les photos">
@@ -252,6 +255,10 @@
 		background: var(--sand);
 		color: var(--muted);
 		vertical-align: 2px;
+	}
+	.stand.gift {
+		background: var(--ok-soft);
+		color: var(--ok);
 	}
 	.notice {
 		background: var(--sand);

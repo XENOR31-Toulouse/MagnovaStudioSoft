@@ -69,6 +69,35 @@
 			.filter((l) => l.n > 0)
 	);
 	const total = $derived(lines.reduce((s, l) => s + (l.best?.cents ?? 0), 0));
+
+	// ---- événement offert (mariage, entreprise) : quota de l'invité, compté par téléphone
+	let guest = $state('');
+	let left = $state<number | null>(null); // pièces encore offertes à cet invité (null = sans limite)
+	const pieces = $derived(items.reduce((s, i) => s + i.copies, 0));
+	const giftPieces = $derived(event.offeredBy ? (left === null ? pieces : Math.min(pieces, left)) : 0);
+	/** Part offerte, comme le calcule le serveur : le prix des premières pièces de la commande. */
+	const giftCents = $derived.by(() => {
+		if (!giftPieces) return 0;
+		if (giftPieces >= pieces) return total;
+		let rest = giftPieces;
+		const n = new Map<number, number>();
+		for (const i of items) {
+			const c = Math.min(i.copies, rest);
+			rest -= c;
+			if (c) n.set(i.productId, (n.get(i.productId) ?? 0) + c);
+		}
+		let cents = 0;
+		for (const [pid, q] of n) {
+			const best = bestPrice(q, product(pid).packs);
+			if (!best) return Math.round((total * giftPieces) / pieces);
+			cents += best.cents;
+		}
+		return Math.min(total, cents);
+	});
+	const due = $derived(total - giftCents);
+	const tooMany = $derived(!!event.offeredBy && !event.offeredExtra && pieces > giftPieces);
+	// « Léa & Tom offrent », « Acme offre ».
+	const offerVerb = /&| et /.test(event.offeredBy ?? '') ? 'offrent' : 'offre';
 	const countText = $derived(unitsSummary(lines.map((l) => ({ kind: l.p.kind, copies: l.n }))) || '0 photo');
 	// Plusieurs types d'objets (magnets, badges…) : rangés par type sur l'écran du choix.
 	const kinds = KINDS.filter((k) => products.some((p) => p.kind === k));
@@ -95,6 +124,18 @@
 
 	const storeKey = `magnova:${event.code}`;
 	onMount(() => {
+		if (event.offeredBy) {
+			try {
+				guest = localStorage.getItem('magnova:guest') ?? '';
+				if (!guest) localStorage.setItem('magnova:guest', (guest = crypto.randomUUID()));
+			} catch {
+				guest = crypto.randomUUID(); // navigation privée : quota pour cette visite seulement
+			}
+			fetch(`/api/e/${event.code}/offert?guest=${encodeURIComponent(stand ? '' : guest)}`)
+				.then((r) => r.json())
+				.then((r) => (left = r.left))
+				.catch(() => {});
+		}
 		try {
 			if (!stand) previous = JSON.parse(localStorage.getItem(storeKey) ?? '[]');
 		} catch {
@@ -177,6 +218,7 @@
 					body: JSON.stringify({
 						firstName,
 						email: stand ? null : email,
+						guest: stand ? null : guest || null,
 						...(stand ? { stand: true, pay } : {}),
 						items: items.map((i) => ({ upload: i.uploadId, productId: i.productId, copies: i.copies }))
 					})
@@ -286,6 +328,15 @@
 	{:else}
 		{@render stepper()}
 
+		{#if event.offeredBy && step !== 'recap'}
+			<p class="gift">
+				<strong>🎁 Offert par {event.offeredBy}</strong>
+				<span>
+					{#if event.offeredPerGuest}{units(event.offeredPerGuest, kinds[0] ?? 'magnet')} par invité{left !== null ? ` · encore ${left} pour toi` : ''}{:else}tes pièces sont offertes{/if}{event.offeredExtra && event.offeredPerGuest ? ' · au-delà, payant au stand' : ''}
+				</span>
+			</p>
+		{/if}
+
 		{#snippet sources()}
 			<div class="sources">
 				<button type="button" onclick={() => camera?.click()} disabled={!!busy}><span>📷</span><strong>Prendre la photo</strong><small>avec la tablette, même une photo papier</small></button>
@@ -351,7 +402,7 @@
 							{/if}
 						</div>
 
-						{#if g.nudge}
+						{#if g.nudge && !event.offeredBy}
 							<div class="nudge">
 								<div>
 									<strong>1 photo de plus = seulement +{euros(g.nudge.extra)}</strong>
@@ -366,7 +417,7 @@
 								{@const s = previewSize(g.p, 118)}
 								<li>
 									<button type="button" class="stage" onclick={() => (editing = item)} aria-label="Recadrer cette photo">
-										<Magnet shape={g.p.shape} w={s.w} h={s.h} src={item.thumb} trim={trimOf(g.p)} />
+										<Magnet shape={g.p.shape} w={s.w} h={s.h} src={item.thumb} trim={trimOf(g.p)} caption={event.caption} />
 										<span class="edit" aria-hidden="true">✎</span>
 										{#if item.dpi < BLUR_DPI}<span class="blur">Un peu floue</span>{/if}
 									</button>
@@ -411,7 +462,7 @@
 						{#each items.slice(0, 6) as item (item.key)}
 							{@const p = product(item.productId)}
 							{@const s = previewSize(p, 46)}
-							<Magnet shape={p.shape} w={s.w} h={s.h} src={item.thumb} trim={trimOf(p)} />
+							<Magnet shape={p.shape} w={s.w} h={s.h} src={item.thumb} trim={trimOf(p)} caption={event.caption} />
 						{/each}
 						{#if items.length > 6}<span class="muted small">+ {items.length - 6}</span>{/if}
 					</div>
@@ -421,7 +472,10 @@
 							<span>{euros(l.best?.cents ?? 0)}</span>
 						</div>
 					{/each}
-					<div class="line total"><span>Total</span><span>{euros(total)}</span></div>
+					{#if giftCents}
+						<div class="line gift-line"><span>Offert par {event.offeredBy}<br /><small class="muted">{units(giftPieces, kinds[0] ?? 'magnet')}</small></span><span>− {euros(giftCents)}</span></div>
+					{/if}
+					<div class="line total"><span>{giftCents ? 'À payer au stand' : 'Total'}</span><span>{giftCents && !due ? 'Offert' : euros(due)}</span></div>
 				</div>
 				{#if stand}
 					<label>Prénom du client <input bind:value={firstName} required maxlength="40" autocomplete="off" placeholder="Pour l’appeler quand c’est prêt" /></label>
@@ -430,7 +484,7 @@
 					<label>Email <span class="muted">(facultatif)</span><input type="email" bind:value={email} maxlength="120" autocomplete="email" /></label>
 				{/if}
 				<p class="muted small" hidden={!!stand}>
-					{payText}, une fois ta commande validée. Tes photos servent uniquement à l’impression et sont supprimées
+					{giftCents && !due ? `Rien à payer : c’est offert par ${event.offeredBy}.` : `${payText}, une fois ta commande validée.`} Tes photos servent uniquement à l’impression et sont supprimées
 					après l’événement. <a href="/confidentialite" target="_blank">Confidentialité</a>
 				</p>
 				{#if busy}
@@ -439,7 +493,7 @@
 				{/if}
 				{#if error}<p class="error">{error}</p>{/if}
 				{#if stand}
-					<p class="eyebrow">Encaisser {euros(total)}</p>
+					<p class="eyebrow">Encaisser {euros(due)}{giftCents ? ` (${euros(giftCents)} offerts)` : ''}</p>
 					<div class="paynow">
 						{#each event.payment.filter((m) => m === 'cash' || m === 'sumup') as m (m)}
 							<button class="ok big" name="pay" value={m} disabled={!!busy || !firstName.trim()}>{m === 'cash' ? 'Espèces' : 'SumUp'}</button>
@@ -448,7 +502,8 @@
 					</div>
 					<p class="muted small">Payée tout de suite, elle part à l’impression comme les autres. « Plus tard » : elle attend dans « À encaisser » du Direct.</p>
 				{:else}
-					<button class="primary big wide" disabled={!!busy || !firstName.trim()}>Valider la commande · {euros(total)}</button>
+					{#if tooMany}<p class="error">{event.offeredBy} {offerVerb} {left} pièce{(left ?? 0) > 1 ? 's' : ''} : retires-en {pieces - giftPieces}.</p>{/if}
+					<button class="primary big wide" disabled={!!busy || !firstName.trim() || tooMany}>Valider la commande · {giftCents && !due ? 'offerte' : euros(due)}</button>
 				{/if}
 			</form>
 		{/if}
@@ -469,7 +524,8 @@
 		{:else}
 			<div class="sum">
 				<span class="muted small">{countText}</span>
-				<strong class="serif">{euros(total)}</strong>
+				<strong class="serif">{giftCents && !due ? 'Offert' : euros(due)}</strong>
+				{#if giftCents && due}<small class="muted">dont {euros(giftCents)} offerts</small>{/if}
 				{#if lines.some((l) => l.missing)}<small class="warn">Un pack est incomplet</small>{/if}
 			</div>
 			<button class="primary big" disabled={!valid || !!busy} onclick={() => (step = 'recap')}>Continuer</button>
@@ -504,6 +560,24 @@
 {/if}
 
 <style>
+	.gift {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		margin: 0;
+		padding: 12px 16px;
+		border-radius: 14px;
+		background: var(--ok-soft);
+	}
+	.gift strong {
+		color: var(--ok);
+	}
+	.gift span {
+		font-size: 0.85rem;
+	}
+	.gift-line {
+		color: var(--ok);
+	}
 	.standbar {
 		display: flex;
 		gap: 12px;

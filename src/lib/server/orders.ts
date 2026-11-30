@@ -27,6 +27,8 @@ export type NewOrder = {
 	email?: string | null;
 	/** « stand » : saisie par la tablette du stand pour un client. */
 	source?: 'stand' | null;
+	/** Identifiant de l'invité (son téléphone), pour le quota de pièces offertes. */
+	guest?: string | null;
 	items: { upload: string; productId: number; copies: number }[];
 };
 
@@ -61,11 +63,14 @@ export function createOrder(event: EventRow, input: NewOrder) {
 			throw new OrderError('Une photo est introuvable, renvoie-la.');
 	}
 	const total = priceItems(event.id, input.items);
+	const guest = input.guest && /^[\w-]{8,64}$/.test(input.guest) ? input.guest : null;
 	const order = tx(() => {
+		const gift = offeredShare(event, input.items, guest, total);
 		const { n } = get<{ n: number }>('SELECT COALESCE(MAX(number), 0) + 1 AS n FROM orders WHERE event_id = ?', event.id)!;
 		const token = randomBytes(16).toString('base64url');
 		const { id } = run(
-			'INSERT INTO orders (event_id, number, token, first_name, email, total_cents, created_at, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+			`INSERT INTO orders (event_id, number, token, first_name, email, total_cents, created_at, source, guest, offered_cents, offered_pieces)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			event.id,
 			n,
 			token,
@@ -73,7 +78,10 @@ export function createOrder(event: EventRow, input: NewOrder) {
 			email,
 			total,
 			Date.now(),
-			input.source ?? null
+			input.source ?? null,
+			guest,
+			gift.cents,
+			gift.pieces
 		);
 		for (const it of input.items)
 			run(
@@ -83,19 +91,68 @@ export function createOrder(event: EventRow, input: NewOrder) {
 				toRel(uploadPath(event.id, it.productId, it.upload)),
 				it.copies
 			);
-		return { id, number: n, token };
+		return { id, number: n, token, due: total - gift.cents, offered: gift.cents };
 	});
 	notify({ eventId: event.id, kind: 'order_new' });
 	return order;
 }
 
+/** Pièces déjà offertes sur l'événement (toutes, ou celles d'un invité). */
+export function offeredUsed(eventId: number, guest: string | null = null) {
+	return get<{ n: number }>(
+		`SELECT COALESCE(SUM(offered_pieces), 0) AS n FROM orders WHERE event_id = ? AND status != 'cancelled'${guest ? ' AND guest = ?' : ''}`,
+		...(guest ? [eventId, guest] : [eventId])
+	)!.n;
+}
+
+/**
+ * Événement offert (mariage, entreprise) : combien de pièces de la commande l'hôte paie, et pour combien.
+ * Limité par le quota de l'invité et le plafond total ; au-delà, payant au stand ou refusé.
+ */
+function offeredShare(event: EventRow, items: NewOrder['items'], guest: string | null, total: number) {
+	if (!event.offered_by) return { pieces: 0, cents: 0 };
+	const pieces = items.reduce((s, i) => s + i.copies, 0);
+	const left = Math.max(
+		0,
+		Math.min(
+			event.offered_per_guest ? event.offered_per_guest - (guest ? offeredUsed(event.id, guest) : 0) : Infinity,
+			event.offered_cap ? event.offered_cap - offeredUsed(event.id) : Infinity
+		)
+	);
+	const n = Math.min(pieces, left);
+	if (n < pieces && !event.offered_extra)
+		throw new OrderError(
+			n
+				? `${event.offered_by} offre${/&| et /.test(event.offered_by) ? 'nt' : ''} encore ${n} pièce${n > 1 ? 's' : ''} : retires-en ${pieces - n}.`
+				: 'Tu as déjà eu toutes tes pièces offertes.'
+		);
+	if (n === pieces) return { pieces: n, cents: total };
+	if (n === 0) return { pieces: 0, cents: 0 };
+	// Prix des n premières pièces (dans l'ordre de la commande) ; sinon au prorata si ce nombre n'est pas un pack.
+	let rest = n;
+	const subset = items.flatMap((i) => {
+		const c = Math.min(i.copies, rest);
+		rest -= c;
+		return c ? [{ ...i, copies: c }] : [];
+	});
+	try {
+		return { pieces: n, cents: Math.min(total, priceItems(event.id, subset)) };
+	} catch {
+		return { pieces: n, cents: Math.round((total * n) / pieces) };
+	}
+}
+
 const getOrder = (id: number) => get<Order>('SELECT * FROM orders WHERE id = ?', id);
 
-/** Encaissement au stand : la commande part dans les planches. */
-export async function payOrder(orderId: number, method: PaymentMethod) {
+/**
+ * Encaissement au stand : la commande part dans les planches.
+ * Sans moyen de paiement (null) : commande entièrement offerte par l'hôte.
+ */
+export async function payOrder(orderId: number, method: PaymentMethod | null) {
 	const order = getOrder(orderId);
 	if (!order) throw new OrderError('Commande introuvable.');
 	if (order.status !== 'pending') throw new OrderError('Commande déjà payée ou annulée.');
+	if (method === null && order.total_cents > order.offered_cents) throw new OrderError('Il reste une part à payer.');
 	const event = getEvent(order.event_id)!;
 	tx(() => {
 		run("UPDATE orders SET status = 'paid', payment_method = ?, paid_at = ? WHERE id = ?", method, Date.now(), orderId);
@@ -233,8 +290,8 @@ function refreshOrderStatuses(eventId: number) {
 /** Génère le PDF des planches prêtes qui n'en ont pas encore. */
 export async function finalizeReadySheets() {
 	const settings = getSettings();
-	const sheets = all<Sheet & { event_name: string }>(
-		`SELECT s.*, e.name AS event_name FROM sheets s JOIN events e ON e.id = s.event_id
+	const sheets = all<Sheet & { event_name: string; caption: string | null }>(
+		`SELECT s.*, e.name AS event_name, e.caption FROM sheets s JOIN events e ON e.id = s.event_id
 		 WHERE s.status = 'ready' AND s.pdf_path IS NULL`
 	);
 	for (const s of sheets) {
@@ -248,6 +305,7 @@ export async function finalizeReadySheets() {
 		const bytes = await sheetPdf({
 			title: `${s.event_name} · planche ${s.id} · ${sheetSummary(slots)}`,
 			settings,
+			caption: s.caption,
 			cells: placed.map((c) => ({ ...c, image: toAbs(c.image), orderNumber: c.number }))
 		});
 		const file = path.join(eventDir(s.event_id), 'sheets', `planche-${String(s.id).padStart(3, '0')}.pdf`);
