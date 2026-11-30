@@ -108,4 +108,8 @@ export const PAYMENT_LABEL: Record<PaymentMethod, string> = {
 	stripe: 'Stripe'
 };
 
+/** Pourquoi une pièce est à refaire (montage), pour le bilan des pertes. */
+export const FAIL_REASONS = { bubble: 'Bulle', cut: 'Coupe', color: 'Couleur', photo: 'Photo', other: 'Autre' } as const;
+export type FailReason = keyof typeof FAIL_REASONS;
+
 export const formatNumber = (n: number) => String(n).padStart(3, '0');

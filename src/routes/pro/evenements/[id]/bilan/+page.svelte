@@ -15,6 +15,7 @@
 	const cashShare = $derived(r.revenue ? Math.round((r.cash / r.revenue) * 100) : 0);
 	const slowHours = $derived(r.hourly.filter((h) => h.waitMin !== null && h.waitMin >= 10));
 	const pct = (n: number, d: number) => (d ? Math.round((n / d) * 100) : 0);
+	const remade = $derived(r.remakes.reduce((s, x) => s + x.n, 0));
 </script>
 
 <svelte:head><title>Bilan · {data.event.name}</title></svelte:head>
@@ -38,7 +39,10 @@
 		<small class:bad={r.unpaid > 0}>{r.unpaid ? `${r.unpaid} jamais payée${r.unpaid > 1 ? 's' : ''} (${pct(r.unpaid, r.total)} %)` : 'toutes payées'}</small>
 	</div>
 	<div><span class="eyebrow">Panier moyen</span><strong>{euros(r.basket)}</strong><small>{String(r.perOrder).replace('.', ',')} pièces par client</small></div>
-	<div><span class="eyebrow">Pièces</span><strong>{r.magnets}</strong><small>{r.sheets} planche{r.sheets > 1 ? 's' : ''} imprimée{r.sheets > 1 ? 's' : ''}</small></div>
+	<div>
+		<span class="eyebrow">Pièces</span><strong>{r.magnets}</strong>
+		<small class:bad={remade > 0}>{r.sheets} planche{r.sheets > 1 ? 's' : ''} imprimée{r.sheets > 1 ? 's' : ''}{remade ? ` · ${remade} refaite${remade > 1 ? 's' : ''}` : ''}</small>
+	</div>
 </section>
 
 <div class="grid2">
@@ -72,6 +76,14 @@
 		<p class="note">En pièces : utile pour les fournitures et l’usage des presses.</p>
 		<HBars data={r.formats.map((f) => ({ label: f.name, value: f.n }))} unit="pièces" />
 	</section>
+
+	{#if remade}
+		<section class="panel">
+			<h2>Pièces refaites</h2>
+			<p class="note">Ratées au montage et réimprimées sans être facturées : {pct(remade, r.magnets)} % des pièces vendues.</p>
+			<HBars data={r.remakes.map((x) => ({ label: x.label, value: x.n }))} unit="pièces" />
+		</section>
+	{/if}
 
 	<section class="panel">
 		<h2>Temps d’attente (min)</h2>

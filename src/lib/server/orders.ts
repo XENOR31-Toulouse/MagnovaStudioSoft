@@ -4,7 +4,7 @@ import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { cellOf, packSheet, type Box } from '#lib/packing.ts';
 import { bestPrice } from '#lib/pricing.ts';
-import type { EventRow, Order, PaymentMethod, Product, Sheet } from '#lib/types.ts';
+import { FAIL_REASONS, type EventRow, type FailReason, type Order, type PaymentMethod, type Product, type Sheet } from '#lib/types.ts';
 import { DATA_DIR, all, db, get, run, tx } from './db';
 import { eventOffer, getEvent } from './catalog';
 import { eventDir, toAbs, toRel } from './files';
@@ -128,6 +128,15 @@ export function deliverOrder(orderId: number) {
 	notify({ eventId: order.event_id, kind: 'order' });
 }
 
+type SlotBox = Box & { itemId: number };
+
+const itemBoxes = (where: string, id: number) =>
+	all<{ id: number; copies: number; product_id: number } & Pick<Product, 'name' | 'width_mm' | 'height_mm' | 'bleed_mm'>>(
+		`SELECT oi.id, oi.copies, oi.product_id, p.name, p.width_mm, p.height_mm, p.bleed_mm
+		 FROM order_items oi JOIN products p ON p.id = oi.product_id WHERE ${where} ORDER BY oi.id`,
+		id
+	);
+
 /**
  * Place la commande sur UNE planche, tous formats mélangés : la première planche en cours où elle
  * tient en entier, sinon une nouvelle. Seule une commande plus grande qu'une planche est répartie.
@@ -135,16 +144,18 @@ export function deliverOrder(orderId: number) {
 function placeOrderOnSheets(orderId: number, eventId: number) {
 	const settings = getSettings();
 	const fits = (boxes: Box[]) => packSheet(boxes, settings) !== null;
-	const items = all<{ id: number; copies: number } & Pick<Product, 'name' | 'width_mm' | 'height_mm' | 'bleed_mm'>>(
-		`SELECT oi.id, oi.copies, p.name, p.width_mm, p.height_mm, p.bleed_mm
-		 FROM order_items oi JOIN products p ON p.id = oi.product_id WHERE oi.order_id = ? ORDER BY oi.id`,
-		orderId
-	);
+	const items = itemBoxes('oi.order_id = ?', orderId);
 	const boxes = items.flatMap((it) => {
 		if (!fits([cellOf(it)])) throw new OrderError(`Le format « ${it.name} » ne tient pas sur une planche A4.`);
 		return Array.from({ length: it.copies }, () => ({ itemId: it.id, ...cellOf(it) }));
 	});
-	const firstProduct = get<{ product_id: number }>('SELECT product_id FROM order_items WHERE id = ?', items[0].id)!.product_id;
+	return placeBoxes(eventId, boxes, items[0].product_id, false);
+}
+
+/** Pose des pièces ensemble sur une planche en cours (ou plusieurs si elles ne tiennent pas sur une seule). */
+function placeBoxes(eventId: number, boxes: SlotBox[], firstProduct: number, remake: boolean) {
+	const settings = getSettings();
+	const fits = (b: Box[]) => packSheet(b, settings) !== null;
 	const existing = (sheetId: number) => sheetSlots(sheetId).map(cellOf);
 	const newSheet = () =>
 		run(
@@ -155,7 +166,7 @@ function placeOrderOnSheets(orderId: number, eventId: number) {
 		).id;
 
 	// Groupes à poser ensemble : toute la commande, ou des morceaux d'une planche si elle est trop grande.
-	let chunks: (typeof boxes)[] = [boxes];
+	let chunks: SlotBox[][] = [boxes];
 	if (!fits(boxes)) {
 		chunks = [[]];
 		for (const b of boxes) {
@@ -169,7 +180,8 @@ function placeOrderOnSheets(orderId: number, eventId: number) {
 		const filling = all<{ id: number }>("SELECT id FROM sheets WHERE event_id = ? AND status = 'filling' ORDER BY id", eventId);
 		const sheetId = filling.find((sh) => fits([...existing(sh.id), ...chunk]))?.id ?? newSheet();
 		let pos = all<{ p: number | null }>('SELECT MAX(position) AS p FROM sheet_slots WHERE sheet_id = ?', sheetId)[0].p ?? -1;
-		for (const b of chunk) run('INSERT INTO sheet_slots (sheet_id, position, order_item_id) VALUES (?, ?, ?)', sheetId, ++pos, b.itemId);
+		for (const b of chunk)
+			run('INSERT INTO sheet_slots (sheet_id, position, order_item_id, remake) VALUES (?, ?, ?, ?)', sheetId, ++pos, b.itemId, remake ? 1 : 0);
 		run('UPDATE sheets SET first_paid_at = COALESCE(first_paid_at, ?) WHERE id = ?', Date.now(), sheetId);
 		touched.add(sheetId);
 	}
@@ -177,7 +189,7 @@ function placeOrderOnSheets(orderId: number, eventId: number) {
 	// Planche pleine quand même le plus petit format proposé n'y rentre plus.
 	const smallest = eventOffer(eventId)
 		.map(cellOf)
-		.sort((a, b) => a.w * a.h - b.w * b.h)[0] ?? boxes.sort((a, b) => a.w * a.h - b.w * b.h)[0];
+		.sort((a, b) => a.w * a.h - b.w * b.h)[0] ?? [...boxes].sort((a, b) => a.w * a.h - b.w * b.h)[0];
 	for (const id of touched) if (!fits([...existing(id), smallest])) markReady([id]);
 	return touched;
 }
@@ -192,17 +204,20 @@ function markReady(sheetIds: number[]) {
 		);
 }
 
-/** Statut des commandes payées d'après leurs planches : en impression, puis imprimée. */
+/**
+ * Statut des commandes payées d'après leurs planches : en impression, puis imprimée.
+ * Une pièce ratée ne compte plus ; c'est sa remplaçante qui décide.
+ */
 function refreshOrderStatuses(eventId: number) {
 	run(
 		`UPDATE orders SET status = CASE
 			WHEN NOT EXISTS (
 				SELECT 1 FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id JOIN sheets s ON s.id = ss.sheet_id
-				WHERE oi.order_id = orders.id AND s.status != 'printed')
+				WHERE oi.order_id = orders.id AND ss.failed_at IS NULL AND s.status != 'printed')
 			THEN 'printed'
 			WHEN EXISTS (
 				SELECT 1 FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id JOIN sheets s ON s.id = ss.sheet_id
-				WHERE oi.order_id = orders.id AND s.status != 'filling')
+				WHERE oi.order_id = orders.id AND ss.failed_at IS NULL AND s.status != 'filling')
 			THEN 'printing'
 			ELSE 'paid' END
 		 WHERE event_id = ? AND status IN ('paid', 'printing', 'printed')`,
@@ -288,6 +303,86 @@ export function markSheetPrintedByHand(sheetId: number) {
 	if (!s || s.status !== 'ready' || s.print_requested_at === null)
 		throw new OrderError('Cette planche n’attend pas l’imprimante.');
 	markSheetPrinted(sheetId, s.print_requested_at);
+}
+
+// ---------------------------------------------------------------- montage
+
+
+type PieceRow = {
+	sheet_id: number;
+	position: number;
+	order_item_id: number;
+	assembled_at: number | null;
+	failed_at: number | null;
+	sheet_status: string;
+	event_id: number;
+	order_status: string;
+};
+
+function piece(sheetId: number, position: number) {
+	const p = get<PieceRow>(
+		`SELECT ss.sheet_id, ss.position, ss.order_item_id, ss.assembled_at, ss.failed_at,
+		        s.status AS sheet_status, s.event_id, o.status AS order_status
+		 FROM sheet_slots ss JOIN sheets s ON s.id = ss.sheet_id
+		 JOIN order_items oi ON oi.id = ss.order_item_id JOIN orders o ON o.id = oi.order_id
+		 WHERE ss.sheet_id = ? AND ss.position = ?`,
+		sheetId,
+		position
+	);
+	if (!p) throw new OrderError('Pièce introuvable.');
+	if (p.sheet_status !== 'printed') throw new OrderError('Cette planche n’est pas encore imprimée.');
+	return p;
+}
+
+/** Montage : la pièce est montée (ou ne l'est plus, en cas d'erreur de doigt). */
+export function assemblePiece(sheetId: number, position: number, done: boolean) {
+	const p = piece(sheetId, position);
+	if (p.failed_at) throw new OrderError('Cette pièce est à refaire.');
+	run('UPDATE sheet_slots SET assembled_at = ? WHERE sheet_id = ? AND position = ?', done ? Date.now() : null, sheetId, position);
+	notify({ eventId: p.event_id, kind: 'sheet' });
+}
+
+/**
+ * Pièce ratée (bulle, coupe…) : elle seule repart, gratuitement, sur une planche en cours.
+ * La commande repasse « en impression » jusqu'à ce que la nouvelle pièce sorte.
+ */
+export async function redoPiece(sheetId: number, position: number, reason: FailReason) {
+	if (!(reason in FAIL_REASONS)) throw new OrderError('Raison inconnue.');
+	const p = piece(sheetId, position);
+	if (p.failed_at) throw new OrderError('Cette pièce est déjà à refaire.');
+	if (!['printing', 'printed'].includes(p.order_status)) throw new OrderError('Commande déjà remise ou annulée.');
+	const event = getEvent(p.event_id)!;
+	tx(() => {
+		run('UPDATE sheet_slots SET failed_at = ?, fail_reason = ?, assembled_at = NULL WHERE sheet_id = ? AND position = ?', Date.now(), reason, sheetId, position);
+		const [it] = itemBoxes('oi.id = ?', p.order_item_id);
+		const touched = placeBoxes(event.id, [{ itemId: it.id, ...cellOf(it) }], it.product_id, true);
+		if (event.print_mode === 'immediate') markReady([...touched]);
+		refreshOrderStatuses(event.id);
+	});
+	await finalizeReadySheets();
+	notify({ eventId: event.id, kind: 'order' });
+}
+
+/** Annule « à refaire », tant que la pièce de remplacement n'est pas partie à l'impression. */
+export function undoRedo(sheetId: number, position: number) {
+	const p = get<PieceRow>(
+		`SELECT ss.*, s.event_id FROM sheet_slots ss JOIN sheets s ON s.id = ss.sheet_id WHERE ss.sheet_id = ? AND ss.position = ?`,
+		sheetId,
+		position
+	);
+	if (!p?.failed_at) throw new OrderError('Cette pièce n’est pas à refaire.');
+	tx(() => {
+		const spare = get<{ sheet_id: number; position: number }>(
+			`SELECT ss.sheet_id, ss.position FROM sheet_slots ss JOIN sheets s ON s.id = ss.sheet_id
+			 WHERE ss.order_item_id = ? AND ss.remake = 1 AND s.status = 'filling' ORDER BY ss.sheet_id DESC, ss.position DESC LIMIT 1`,
+			p.order_item_id
+		);
+		if (!spare) throw new OrderError('La pièce refaite est déjà partie à l’impression.');
+		run('DELETE FROM sheet_slots WHERE sheet_id = ? AND position = ?', spare.sheet_id, spare.position);
+		run('UPDATE sheet_slots SET failed_at = NULL, fail_reason = NULL WHERE sheet_id = ? AND position = ?', sheetId, position);
+		refreshOrderStatuses(p.event_id);
+	});
+	notify({ eventId: p.event_id, kind: 'order' });
 }
 
 /**

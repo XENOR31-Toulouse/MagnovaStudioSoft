@@ -119,6 +119,13 @@
 			{/each}
 			{#if open !== o.id && o.photos.length > 5}<small>+{o.photos.length - 5}</small>{/if}
 		</button>
+		{#if col === 'ready' && o.sheet_id}
+			<p class="state">
+				<a href="/pro/evenements/{data.event.id}/planches/{o.sheet_id}">
+					{o.assembled >= o.pieces ? '✓ Toutes les pièces sont montées' : `Montage · ${o.assembled}/${o.pieces} pièce${o.pieces > 1 ? 's' : ''}`}
+				</a>
+			</p>
+		{/if}
 		{#if col === 'print'}
 			<p class="state">
 				{o.sheets.length > 1 ? 'Planches' : 'Planche'}

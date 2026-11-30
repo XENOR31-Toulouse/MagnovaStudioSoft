@@ -12,8 +12,10 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = ({ params, depends }) => {
 	depends('app:orders');
 	const id = Number(params.id);
-	const orders = all<Order & { sheet_id: number | null; sheet_status: string | null; printed_at: number | null; ready_sheet: number | null; sheet_list: string | null }>(
+	const orders = all<Order & { sheet_id: number | null; sheet_status: string | null; printed_at: number | null; ready_sheet: number | null; sheet_list: string | null; pieces: number; assembled: number }>(
 		`SELECT o.*,
+		   (SELECT COUNT(*) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id WHERE oi.order_id = o.id AND ss.failed_at IS NULL) AS pieces,
+		   (SELECT COUNT(*) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id WHERE oi.order_id = o.id AND ss.failed_at IS NULL AND ss.assembled_at IS NOT NULL) AS assembled,
 		   (SELECT MAX(ss.sheet_id) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id WHERE oi.order_id = o.id) AS sheet_id,
 		   (SELECT s.status FROM sheets s WHERE s.id = (SELECT MAX(ss.sheet_id) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id WHERE oi.order_id = o.id)) AS sheet_status,
 		   (SELECT MAX(s.printed_at) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id JOIN sheets s ON s.id = ss.sheet_id WHERE oi.order_id = o.id) AS printed_at,

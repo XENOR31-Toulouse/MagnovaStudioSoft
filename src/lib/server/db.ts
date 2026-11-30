@@ -108,6 +108,7 @@ export function db() {
 		_db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
 		_db.exec(SCHEMA);
 		migrate(_db);
+		addColumns(_db);
 		seed(_db);
 	}
 	return _db;
@@ -141,6 +142,25 @@ export function tx<T>(fn: () => T): T {
 	} catch (e) {
 		d.exec('ROLLBACK');
 		throw e;
+	}
+}
+
+/**
+ * Colonnes ajoutées après coup, sans numéro de version : chacune est ajoutée si elle manque.
+ * (Une colonne nouvelle va ici ; une table nouvelle va dans SCHEMA.)
+ */
+const EXTRA_COLUMNS: [table: string, column: string, type: string][] = [
+	// Montage : pièce montée, ratée (à refaire), ou refaite gratuitement.
+	['sheet_slots', 'assembled_at', 'INTEGER'],
+	['sheet_slots', 'failed_at', 'INTEGER'],
+	['sheet_slots', 'fail_reason', 'TEXT'],
+	['sheet_slots', 'remake', 'INTEGER NOT NULL DEFAULT 0']
+];
+
+function addColumns(d: DatabaseSync) {
+	for (const [table, column, type] of EXTRA_COLUMNS) {
+		const cols = d.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+		if (!cols.some((c) => c.name === column)) d.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
 	}
 }
 
