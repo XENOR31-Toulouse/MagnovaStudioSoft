@@ -73,6 +73,31 @@ export const actions: Actions = {
 		return { saved: 'Réglages enregistrés.' };
 	},
 
+	/** Mariage, entreprise : qui offre, combien par invité, plafond, et texte imprimé sur la pièce. */
+	offered: async ({ params, request }) => {
+		const f = await request.formData();
+		const by = String(f.get('offered_by') ?? '').trim().slice(0, 60) || null;
+		const count = (k: string) => {
+			const v = String(f.get(k) ?? '').trim();
+			return v === '' ? null : Number(v);
+		};
+		const per = count('offered_per_guest');
+		const cap = count('offered_cap');
+		if (per !== null && !(Number.isInteger(per) && per >= 1 && per <= 50)) return fail(400, { error: 'Pièces par invité : entre 1 et 50.' });
+		if (cap !== null && !(Number.isInteger(cap) && cap >= 1 && cap <= 5000)) return fail(400, { error: 'Plafond invalide.' });
+		const caption = String(f.get('caption') ?? '').trim().slice(0, 40) || null;
+		run(
+			'UPDATE events SET offered_by = ?, offered_per_guest = ?, offered_cap = ?, offered_extra = ?, caption = ? WHERE id = ?',
+			by,
+			by ? per : null,
+			by ? cap : null,
+			f.get('offered_extra') ? 1 : 0,
+			caption,
+			Number(params.id)
+		);
+		return { saved: by ? `Pièces offertes par ${by}.` : 'Réglages enregistrés.' };
+	},
+
 	prices: async ({ params, request }) => {
 		const f = await request.formData();
 		const id = Number(params.id);

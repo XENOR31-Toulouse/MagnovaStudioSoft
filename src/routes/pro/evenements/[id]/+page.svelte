@@ -75,6 +75,26 @@
 	<div><button class="primary">Enregistrer</button></div>
 </form>
 
+<form method="POST" action="?/offered" class="card stack" use:enhance={() => ({ update }) => update({ reset: false })}>
+	<h2>Mariage, entreprise : pièces offertes</h2>
+	<p class="muted" style="margin: 0">
+		Laisse vide pour un marché (les clients paient). Sinon les invités ne passent pas à la caisse : les pièces partent
+		à l’impression et un récapitulatif sert à facturer l’hôte.
+	</p>
+	<div class="row">
+		<label style="flex: 2; min-width: 200px">Offert par <input name="offered_by" value={e.offered_by ?? ''} maxlength="60" placeholder="Léa & Tom" /></label>
+		<label style="flex: 1; min-width: 140px">Pièces par invité <input name="offered_per_guest" type="number" min="1" max="50" value={e.offered_per_guest ?? ''} placeholder="sans limite" /></label>
+		<label style="flex: 1; min-width: 140px">Plafond total <input name="offered_cap" type="number" min="1" value={e.offered_cap ?? ''} placeholder="sans plafond" /></label>
+	</div>
+	<label class="inline"><input type="checkbox" name="offered_extra" checked={!!e.offered_extra} />Au-delà, l’invité peut en prendre d’autres et les payer au stand</label>
+	<label>Texte imprimé sur chaque pièce <input name="caption" value={e.caption ?? ''} maxlength="40" placeholder="Léa & Tom · 12.09.27" /></label>
+	<p class="muted" style="margin: 0">Le texte s’imprime en bandeau blanc en bas de la pièce (aussi possible sur un marché, sans pièces offertes).</p>
+	<div class="row">
+		<button class="primary">Enregistrer</button>
+		{#if e.offered_by}<a class="btn" href="{base}/recap.pdf" target="_blank">Récapitulatif pour {e.offered_by} (PDF)</a>{/if}
+	</div>
+</form>
+
 <form method="POST" action="?/prices" class="card stack" use:enhance={() => ({ update }) => update({ reset: false })}>
 	<h2>Produits et prix sur cet événement</h2>
 	{#if data.packs.length}
@@ -127,6 +147,12 @@
 	legend {
 		font-weight: 600;
 		margin-bottom: 4px;
+	}
+	.inline {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		font-weight: 400;
 	}
 	fieldset label {
 		font-weight: 400;

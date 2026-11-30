@@ -48,6 +48,12 @@
 			</small>
 		</div>
 	{/if}
+	{#if r.offered.pieces && data.event.offered_by}
+		<div>
+			<span class="eyebrow">Offert par {data.event.offered_by}</span><strong>{euros(r.offered.cents)}</strong>
+			<small>{r.offered.pieces} pièces · {r.offered.guests} invité{r.offered.guests > 1 ? 's' : ''}{r.offered.extra ? ` · ${euros(r.offered.extra)} payés en plus` : ''} · <a href="{base}/recap.pdf" target="_blank">récapitulatif</a></small>
+		</div>
+	{/if}
 	<div><span class="eyebrow">Panier moyen</span><strong>{euros(r.basket)}</strong><small>{String(r.perOrder).replace('.', ',')} pièces par client</small></div>
 	<div>
 		<span class="eyebrow">Pièces</span><strong>{r.magnets}</strong>
@@ -125,7 +131,8 @@
 		<tbody>
 			<tr><td>Espèces</td><td>{euros(r.cash)}</td></tr>
 			<tr><td>SumUp</td><td>{euros(r.sumup)}</td></tr>
-			<tr><td><strong>Total encaissé</strong></td><td><strong>{euros(r.revenue)}</strong></td></tr>
+			<tr><td><strong>Total encaissé</strong></td><td><strong>{euros(r.cash + r.sumup)}</strong></td></tr>
+			{#if r.offered.cents}<tr><td>Offert (à facturer à {data.event.offered_by ?? 'l’hôte'})</td><td>{euros(r.offered.cents)}</td></tr>{/if}
 			<tr><td>Commandes payées</td><td>{r.orders}</td></tr>
 			<tr><td>Pièces</td><td>{r.magnets}</td></tr>
 		</tbody>

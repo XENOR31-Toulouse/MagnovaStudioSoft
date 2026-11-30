@@ -15,7 +15,11 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 			date: event.date,
 			welcome: event.welcome,
 			status: event.status,
-			payment: event.payment_methods.split(',')
+			payment: event.payment_methods.split(','),
+			offeredBy: event.offered_by,
+			offeredPerGuest: event.offered_per_guest,
+			offeredExtra: !!event.offered_extra,
+			caption: event.caption
 		},
 		waitMin: event.status === 'open' ? waitEstimate(event.id) : null,
 		products: eventOffer(event.id).map((p) => ({ ...p, target: targetPixels(p) })),

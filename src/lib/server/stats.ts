@@ -11,10 +11,11 @@ const PAID = "status IN ('paid', 'printing', 'printed', 'delivered')";
 
 /** Indicateurs du stand, rafraîchis en direct. */
 export function liveStats(eventId: number, now = Date.now()) {
-	const money = get<{ total: number; cash: number; sumup: number; orders: number; lastHour: number }>(
-		`SELECT COALESCE(SUM(total_cents), 0) AS total,
-		        COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN total_cents END), 0) AS cash,
-		        COALESCE(SUM(CASE WHEN payment_method = 'sumup' THEN total_cents END), 0) AS sumup,
+	const money = get<{ total: number; cash: number; sumup: number; offered: number; orders: number; lastHour: number }>(
+		`SELECT COALESCE(SUM(total_cents - offered_cents), 0) AS total,
+		        COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN total_cents - offered_cents END), 0) AS cash,
+		        COALESCE(SUM(CASE WHEN payment_method = 'sumup' THEN total_cents - offered_cents END), 0) AS sumup,
+		        COALESCE(SUM(offered_cents), 0) AS offered,
 		        COUNT(*) AS orders,
 		        COUNT(CASE WHEN paid_at >= ? THEN 1 END) AS lastHour
 		 FROM orders WHERE event_id = ? AND ${PAID}`,
@@ -95,8 +96,8 @@ export function seasonReport(year: number) {
 
 /** Bilan d'un événement : tout ce qu'affichent les graphiques. */
 export function eventReport(eventId: number) {
-	const orders = all<{ id: number; status: string; total_cents: number; payment_method: string | null; created_at: number; paid_at: number | null; done: number | null; source: string | null }>(
-		`SELECT o.id, o.status, o.total_cents, o.payment_method, o.created_at, o.paid_at, o.source,
+	const orders = all<{ id: number; status: string; total_cents: number; offered_cents: number; offered_pieces: number; guest: string | null; payment_method: string | null; created_at: number; paid_at: number | null; done: number | null; source: string | null }>(
+		`SELECT o.id, o.status, o.total_cents, o.offered_cents, o.offered_pieces, o.guest, o.payment_method, o.created_at, o.paid_at, o.source,
 		        (SELECT MAX(s.printed_at) FROM order_items oi JOIN sheet_slots ss ON ss.order_item_id = oi.id
 		         JOIN sheets s ON s.id = ss.sheet_id WHERE oi.order_id = o.id) AS done
 		 FROM orders o WHERE o.event_id = ?`,
@@ -104,8 +105,16 @@ export function eventReport(eventId: number) {
 	);
 	const paid = orders.filter((o) => o.paid_at && o.status !== 'cancelled');
 	const revenue = paid.reduce((s, o) => s + o.total_cents, 0);
-	const cash = paid.filter((o) => o.payment_method === 'cash').reduce((s, o) => s + o.total_cents, 0);
-	const sumup = paid.filter((o) => o.payment_method === 'sumup').reduce((s, o) => s + o.total_cents, 0);
+	// Encaissé au stand : la part payée par le client ; la part offerte sera facturée à l'hôte.
+	const cash = paid.filter((o) => o.payment_method === 'cash').reduce((s, o) => s + o.total_cents - o.offered_cents, 0);
+	const sumup = paid.filter((o) => o.payment_method === 'sumup').reduce((s, o) => s + o.total_cents - o.offered_cents, 0);
+	const gifts = paid.filter((o) => o.offered_cents > 0);
+	const offered = {
+		cents: gifts.reduce((s, o) => s + o.offered_cents, 0),
+		pieces: gifts.reduce((s, o) => s + o.offered_pieces, 0),
+		guests: new Set(gifts.map((o) => o.guest ?? `commande ${o.id}`)).size,
+		extra: gifts.reduce((s, o) => s + o.total_cents - o.offered_cents, 0)
+	};
 	const unpaid = orders.filter((o) => !o.paid_at).length;
 	const standPaid = paid.filter((o) => o.source === 'stand');
 	const stand = { orders: standPaid.length, revenue: standPaid.reduce((s, o) => s + o.total_cents, 0) };
@@ -155,6 +164,7 @@ export function eventReport(eventId: number) {
 		revenue,
 		cash,
 		sumup,
+		offered,
 		orders: paid.length,
 		unpaid,
 		stand,

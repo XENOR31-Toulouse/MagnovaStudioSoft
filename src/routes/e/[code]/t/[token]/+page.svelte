@@ -21,7 +21,12 @@
 	const timeline = $derived([
 		{ label: 'Commande envoyée', sub: time(o.created_at) },
 		{
-			label: rank >= 2 ? `Payée${o.payment_method ? ` · ${PAYMENT_LABEL[o.payment_method]}` : ''}` : 'Paiement au stand',
+			label:
+				rank >= 2
+					? o.offered_cents >= o.total_cents && data.event.offeredBy
+						? `Offerte par ${data.event.offeredBy}`
+						: `Payée${o.payment_method ? ` · ${PAYMENT_LABEL[o.payment_method]}` : ''}`
+					: 'Paiement au stand',
 			sub: rank >= 2 ? time(o.paid_at) : 'Montre ton numéro, en espèces ou par carte'
 		},
 		{
@@ -95,7 +100,10 @@
 	<section class="ticket" class:ready class:cancelled={o.status === 'cancelled'}>
 		<p class="eyebrow">{ready ? 'Prête, viens la récupérer !' : o.status === 'cancelled' ? 'Commande annulée' : 'Ton numéro'}</p>
 		<p class="number">{formatNumber(o.number)}</p>
-		<p class="who">{o.first_name} · {o.summary} · {euros(o.total_cents)}</p>
+		<p class="who">
+			{o.first_name} · {o.summary} ·
+			{#if o.offered_cents && data.event.offeredBy}{o.offered_cents >= o.total_cents ? `offert par ${data.event.offeredBy}` : `${euros(o.total_cents - o.offered_cents)} à payer (le reste est offert)`}{:else}{euros(o.total_cents)}{/if}
+		</p>
 		<p class="muted small">
 			{o.status === 'pending' ? 'Montre ce numéro au stand pour payer' : o.status === 'cancelled' ? 'Passe au stand si c’est une erreur' : 'Montre ce numéro au stand'}
 		</p>

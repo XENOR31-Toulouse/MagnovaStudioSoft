@@ -19,8 +19,10 @@
 		src?: string | null;
 		/** Part du fond perdu à masquer sur chaque bord, en fraction de la taille finie. */
 		trim?: { x: number; y: number };
+		/** Texte imprimé en bandeau en bas de la pièce (mariage, entreprise). */
+		caption?: string | null;
 	};
-	let { shape, w, h, src = null, trim = { x: 0, y: 0 } }: Props = $props();
+	let { shape, w, h, src = null, trim = { x: 0, y: 0 }, caption = null }: Props = $props();
 
 	const edge = $derived(Math.max(2, Math.round(Math.min(w, h) * 0.045)));
 </script>
@@ -35,6 +37,9 @@
 					alt=""
 					style="width: {100 * (1 + 2 * trim.x)}%; height: {100 * (1 + 2 * trim.y)}%; left: {-100 * trim.x}%; top: {-100 * trim.y}%"
 				/>
+			{/if}
+			{#if caption}
+				<span class="caption" style="font-size: {Math.max(6, Math.min(h * 0.075, (w * (shape === 'round' || shape === 'heart' ? 0.56 : 0.88) * 1.9) / Math.max(1, caption.length)))}px">{caption}</span>
 			{/if}
 		</span>
 	</span>
@@ -69,6 +74,26 @@
 		max-width: none;
 		object-fit: cover;
 		display: block;
+	}
+	.caption {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		height: 17%;
+		display: grid;
+		place-items: center;
+		background: rgb(255 255 255 / 0.9);
+		color: #703d48;
+		font-family: var(--serif);
+		font-style: italic;
+		white-space: nowrap;
+		overflow: hidden;
+	}
+	.round .caption,
+	.heart .caption {
+		height: 24%;
+		padding-bottom: 6%;
 	}
 	.round .edge,
 	.round .photo {

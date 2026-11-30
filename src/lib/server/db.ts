@@ -182,7 +182,16 @@ const EXTRA_COLUMNS: [table: string, column: string, type: string][] = [
 	// Rentabilité : prix de l'emplacement et heures de stand de l'événement, coût matière d'une pièce.
 	['events', 'stand_fee_cents', 'INTEGER'],
 	['events', 'stand_hours', 'REAL'],
-	['products', 'cost_cents', 'INTEGER']
+	['products', 'cost_cents', 'INTEGER'],
+	// Mariages, entreprises : pièces offertes par un hôte, quota par invité, texte imprimé sur la pièce.
+	['events', 'offered_by', 'TEXT'],
+	['events', 'offered_per_guest', 'INTEGER'],
+	['events', 'offered_cap', 'INTEGER'],
+	['events', 'offered_extra', 'INTEGER NOT NULL DEFAULT 1'],
+	['events', 'caption', 'TEXT'],
+	['orders', 'guest', 'TEXT'],
+	['orders', 'offered_cents', 'INTEGER NOT NULL DEFAULT 0'],
+	['orders', 'offered_pieces', 'INTEGER NOT NULL DEFAULT 0']
 ];
 
 function addColumns(d: DatabaseSync) {

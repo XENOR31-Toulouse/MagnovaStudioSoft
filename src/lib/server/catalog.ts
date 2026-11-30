@@ -77,8 +77,10 @@ export function createEvent(name: string, date: string) {
 export function duplicateEvent(sourceId: number, name: string, date: string) {
 	return tx(() => {
 		const { id } = run(
-			`INSERT INTO events (name, date, code, welcome, payment_methods, print_mode, print_delay_min, stand_fee_cents, stand_hours, created_at)
-			 SELECT ?, ?, ?, welcome, payment_methods, print_mode, print_delay_min, stand_fee_cents, stand_hours, ? FROM events WHERE id = ?`,
+			`INSERT INTO events (name, date, code, welcome, payment_methods, print_mode, print_delay_min, stand_fee_cents, stand_hours,
+			                     offered_per_guest, offered_cap, offered_extra, created_at)
+			 SELECT ?, ?, ?, welcome, payment_methods, print_mode, print_delay_min, stand_fee_cents, stand_hours,
+			        offered_per_guest, offered_cap, offered_extra, ? FROM events WHERE id = ?`,
 			name,
 			date,
 			newCode(),
