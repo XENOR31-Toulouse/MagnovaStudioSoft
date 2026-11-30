@@ -20,7 +20,8 @@ export const POST: RequestHandler = async ({ params, request, getClientAddress, 
 			items: (Array.isArray(b.items) ? b.items : []).map((i: any) => ({
 				upload: String(i.upload),
 				productId: Number(i.productId),
-				copies: Number(i.copies)
+				copies: Number(i.copies),
+				month: i.month ? String(i.month) : null
 			})),
 			guest: typeof b.guest === 'string' ? b.guest : null
 		};

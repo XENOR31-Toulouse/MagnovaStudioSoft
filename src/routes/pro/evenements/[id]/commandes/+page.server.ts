@@ -1,5 +1,5 @@
 import { fail } from '@sveltejs/kit';
-import { A4 } from '#lib/layout.ts';
+import { A4, ratioTrim, type Template } from '#lib/layout.ts';
 import { layoutSlots, sheetFill, sheetSlots, sheetSummary } from '#lib/server/sheets.ts';
 import { all, get } from '#lib/server/db.ts';
 import { cancelOrder, deliverOrder, markSheetPrintedByHand, OrderError, payOrder, sendSheet } from '#lib/server/orders.ts';
@@ -25,8 +25,8 @@ export const load: PageServerLoad = ({ params, depends }) => {
 		 FROM orders o WHERE o.event_id = ? ORDER BY o.number`,
 		id
 	);
-	const items = all<{ order_id: number; image: string; copies: number; product: string; shape: Shape; kind: Kind; width_mm: number; height_mm: number; bleed_mm: number }>(
-		`SELECT oi.order_id, oi.image, oi.copies, p.name AS product, p.shape, p.kind, p.width_mm, p.height_mm, p.bleed_mm
+	const items = all<{ order_id: number; image: string; copies: number; product: string; shape: Shape; kind: Kind; width_mm: number; height_mm: number; bleed_mm: number; template: Template | null }>(
+		`SELECT oi.order_id, oi.image, oi.copies, p.name AS product, p.shape, p.kind, p.width_mm, p.height_mm, p.bleed_mm, p.template
 		 FROM order_items oi JOIN orders o ON o.id = oi.order_id JOIN products p ON p.id = oi.product_id
 		 WHERE o.event_id = ? ORDER BY oi.id`,
 		id
@@ -36,8 +36,7 @@ export const load: PageServerLoad = ({ params, depends }) => {
 		copies: i.copies,
 		product: i.product,
 		shape: i.shape,
-		ratio: i.width_mm / i.height_mm,
-		trim: { x: i.bleed_mm / i.width_mm, y: i.bleed_mm / i.height_mm }
+		...ratioTrim(i)
 	});
 
 	// Planches en cours de remplissage : l'aperçu montre ce qui va sortir.

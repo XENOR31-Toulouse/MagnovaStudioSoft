@@ -175,4 +175,33 @@ describe('commande → paiement → planche', () => {
 		orders.markSheetPrintedByHand(sheets[0].id);
 		expect(get<{ status: string }>('SELECT status FROM orders WHERE id = ?', o.id)!.status).toBe('printed');
 	});
+
+	it('magnet calendrier : mois obligatoire, 12 mois sur une planche, PDF généré', async () => {
+		const cal = get<{ id: number }>("SELECT id FROM products WHERE template = 'calendar'")!.id;
+		run('UPDATE products SET active = 1 WHERE id = ?', cal);
+		run('INSERT OR IGNORE INTO event_products (event_id, pack_id, price_cents) SELECT ?, id, price_cents FROM product_packs WHERE product_id = ?', eventId, cal);
+		const ev = getEvent(eventId)!;
+		const upload = async () => {
+			const id = randomUUID();
+			const file = orders.uploadPath(eventId, cal, id);
+			mkdirSync(path.dirname(file), { recursive: true });
+			await sharp({ create: { width: 505, height: 319, channels: 3, background: '#60a040' } }).jpeg().toFile(file);
+			return id;
+		};
+		await expect(async () =>
+			orders.createOrder(ev, { firstName: 'Cal', items: [{ upload: await upload(), productId: cal, copies: 1 }] })
+		).rejects.toThrow(/Mois/);
+		const months = Array.from({ length: 12 }, (_, i) => `2027-${String(i + 1).padStart(2, '0')}`);
+		const items = await Promise.all(months.map(async (month) => ({ upload: await upload(), productId: cal, copies: 1, month })));
+		const o = orders.createOrder(ev, { firstName: 'Cal', items });
+		await orders.payOrder(o.id, 'cash');
+		await orders.printNow(eventId);
+		const sheets = all<{ id: number }>(
+			'SELECT DISTINCT ss.sheet_id AS id FROM sheet_slots ss JOIN order_items oi ON oi.id = ss.order_item_id WHERE oi.order_id = ?',
+			o.id
+		);
+		expect(sheets).toHaveLength(1); // 12 octogones par planche, comme le gabarit
+		const pdf = get<{ pdf_path: string }>('SELECT pdf_path FROM sheets WHERE id = ?', sheets[0].id)!.pdf_path;
+		expect(readFileSync(path.join(process.env.DATA_DIR!, pdf)).subarray(0, 5).toString()).toBe('%PDF-');
+	});
 });

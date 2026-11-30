@@ -12,11 +12,12 @@ export function eventOffer(eventId: number): OfferProduct[] {
 		bleed_mm: number;
 		shape: OfferProduct['shape'];
 		kind: OfferProduct['kind'];
+		template: OfferProduct['template'];
 		pack_id: number;
 		quantity: number;
 		price_cents: number;
 	}>(
-		`SELECT p.id AS product_id, p.name, p.width_mm, p.height_mm, p.bleed_mm, p.shape, p.kind,
+		`SELECT p.id AS product_id, p.name, p.width_mm, p.height_mm, p.bleed_mm, p.shape, p.kind, p.template,
 		        pp.id AS pack_id, pp.quantity, ep.price_cents
 		 FROM event_products ep
 		 JOIN product_packs pp ON pp.id = ep.pack_id
@@ -38,6 +39,7 @@ export function eventOffer(eventId: number): OfferProduct[] {
 				bleed_mm: r.bleed_mm,
 				shape: r.shape,
 				kind: r.kind,
+				template: r.template,
 				packs: []
 			};
 			byId.set(r.product_id, p);

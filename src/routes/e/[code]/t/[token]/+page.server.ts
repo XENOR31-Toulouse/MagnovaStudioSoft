@@ -6,6 +6,7 @@ import { publicUrl } from '#lib/server/files.ts';
 import { rateLimit, signedMediaUrl } from '#lib/server/security.ts';
 import { canPayOnline, checkoutUrl, confirmSession } from '#lib/server/stripe.ts';
 import { unitsSummary, type Kind, type Order, type Shape } from '#lib/types.ts';
+import { ratioTrim, type Template } from '#lib/layout.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const find = (code: string, token: string) => {
@@ -25,8 +26,8 @@ export const load: PageServerLoad = async ({ params, url, setHeaders }) => {
 		redirect(303, url.pathname);
 	}
 	setHeaders({ 'cache-control': 'no-store' });
-	const items = all<{ image: string; copies: number; shape: Shape; kind: Kind; width_mm: number; height_mm: number; bleed_mm: number }>(
-		`SELECT oi.image, oi.copies, p.shape, p.kind, p.width_mm, p.height_mm, p.bleed_mm
+	const items = all<{ image: string; copies: number; shape: Shape; kind: Kind; width_mm: number; height_mm: number; bleed_mm: number; template: Template | null }>(
+		`SELECT oi.image, oi.copies, p.shape, p.kind, p.width_mm, p.height_mm, p.bleed_mm, p.template
 		 FROM order_items oi JOIN products p ON p.id = oi.product_id WHERE oi.order_id = ? ORDER BY oi.id`,
 		order.id
 	);
@@ -53,8 +54,7 @@ export const load: PageServerLoad = async ({ params, url, setHeaders }) => {
 					url: signedMediaUrl(i.image),
 					copies: i.copies,
 					shape: i.shape,
-					ratio: i.width_mm / i.height_mm,
-					trim: { x: i.bleed_mm / i.width_mm, y: i.bleed_mm / i.height_mm }
+					...ratioTrim(i)
 				}))
 	};
 };

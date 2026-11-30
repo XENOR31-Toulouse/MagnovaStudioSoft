@@ -2,7 +2,9 @@
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import Brand from '#lib/client/Brand.svelte';
+	import Calendar from '#lib/client/Calendar.svelte';
 	import Editor from '#lib/client/Editor.svelte';
+	import { monthName, yearMonths } from '#lib/calendar.ts';
 	import Magnet from '#lib/client/Magnet.svelte';
 	import {
 		BLUR_DPI,
@@ -33,6 +35,8 @@
 		thumb: string;
 		dpi: number;
 		uploadId?: string;
+		/** Magnet calendrier : « 2027-01 ». */
+		month?: string;
 	};
 
 	// Un seul format : on saute l'étape du choix.
@@ -56,6 +60,13 @@
 	let drop = $state<{ token: string; qr: string; seen: string[] } | null>(null);
 
 	const product = (id: number) => products.find((p) => p.id === id)!;
+	const isCalendar = (p: Product) => p.template === 'calendar';
+	const months = yearMonths(event.calendarYear);
+	/** Mois proposé pour une nouvelle photo calendrier : le premier pas encore pris (janvier, février…). */
+	function nextMonth(pid: number) {
+		const used = new Set(items.filter((i) => i.productId === pid).map((i) => i.month));
+		return months.find((m) => !used.has(m)) ?? months[0];
+	}
 	const current = $derived(product(productId));
 
 	// Prix par produit, recalculé à chaque changement : le serveur refait le même calcul.
@@ -172,7 +183,8 @@
 			try {
 				const crop = defaultCrop();
 				const { blob, dpi } = await prepare(file, crop, productId);
-				items.push({ key: crypto.randomUUID(), file, productId, crop, copies: 1, blob, thumb: URL.createObjectURL(blob), dpi });
+				const month = isCalendar(current) ? nextMonth(productId) : undefined;
+				items.push({ key: crypto.randomUUID(), file, productId, crop, copies: 1, blob, thumb: URL.createObjectURL(blob), dpi, month });
 			} catch (e: any) {
 				error = `${file.name} : ${e.message}`;
 			}
@@ -228,7 +240,7 @@
 						email: stand ? null : email,
 						guest: stand ? null : guest || null,
 						...(stand ? { stand: true, pay } : {}),
-						items: items.map((i) => ({ upload: i.uploadId, productId: i.productId, copies: i.copies }))
+						items: items.map((i) => ({ upload: i.uploadId, productId: i.productId, copies: i.copies, month: i.month }))
 					})
 				});
 				const body = await r.json().catch(() => ({}));
@@ -294,7 +306,11 @@
 	}
 	const trimOf = (p: Product) => ({ x: p.bleed_mm / p.width_mm, y: p.bleed_mm / p.height_mm });
 	const dims = (p: Product) =>
-		p.shape === 'round' ? `${p.width_mm} mm` : `${p.width_mm} × ${p.height_mm} mm`;
+		isCalendar(p)
+			? `${Math.round(p.width_mm)} mm · ${event.calendarYear}`
+			: p.shape === 'round'
+				? `${p.width_mm} mm`
+				: `${p.width_mm} × ${p.height_mm} mm`;
 	const fromPrice = (p: Product) => Math.min(...p.packs.map((k) => k.price_cents));
 	const packText = (p: Product) =>
 		p.packs.map((k) => `${units(k.quantity, p.kind)} ${euros(k.price_cents)}`).join(' · ');
@@ -303,6 +319,10 @@
 </script>
 
 <svelte:head><title>{event.name} · Magnova</title></svelte:head>
+
+{#snippet preview(p: Product, s: { w: number; h: number }, src: string | null, month?: string)}
+	{#if isCalendar(p)}<Calendar w={s.w} {src} month={month ?? months[0]} />{:else}<Magnet shape={p.shape} w={s.w} h={s.h} {src} trim={trimOf(p)} caption={event.caption} />{/if}
+{/snippet}
 
 {#snippet stepper()}
 	<ol class="stepper" aria-label="Étapes">
@@ -383,7 +403,7 @@
 					{#each byKind as p (p.id)}
 						{@const s = previewSize(p, 84, true)}
 						<button type="button" class="format" class:on={p.id === productId} aria-pressed={p.id === productId} onclick={() => (productId = p.id)}>
-							<span class="stage"><Magnet shape={p.shape} w={s.w} h={s.h} src={sample(p.id)} trim={trimOf(p)} /></span>
+							<span class="stage">{@render preview(p, s, sample(p.id))}</span>
 							<span class="info">
 								<span class="fname">{productTitle(p)}</span>
 								<span class="muted small">{dims(p)}</span>
@@ -433,10 +453,15 @@
 								{@const s = previewSize(g.p, 118)}
 								<li>
 									<button type="button" class="stage" onclick={() => (editing = item)} aria-label="Recadrer cette photo">
-										<Magnet shape={g.p.shape} w={s.w} h={s.h} src={item.thumb} trim={trimOf(g.p)} caption={event.caption} />
+										{@render preview(g.p, s, item.thumb, item.month)}
 										<span class="edit" aria-hidden="true">✎</span>
 										{#if item.dpi < BLUR_DPI}<span class="blur">Un peu floue</span>{/if}
 									</button>
+									{#if isCalendar(g.p)}
+										<select class="month" bind:value={item.month} aria-label="Mois du calendrier">
+											{#each months as m (m)}<option value={m}>{monthName(m)} {m.slice(0, 4)}</option>{/each}
+										</select>
+									{/if}
 									<div class="qty">
 										<button type="button" onclick={() => less(item)} aria-label={item.copies > 1 ? 'Un exemplaire de moins' : 'Retirer la photo'}>
 											{item.copies > 1 ? '−' : '🗑'}
@@ -478,7 +503,7 @@
 						{#each items.slice(0, 6) as item (item.key)}
 							{@const p = product(item.productId)}
 							{@const s = previewSize(p, 46)}
-							<Magnet shape={p.shape} w={s.w} h={s.h} src={item.thumb} trim={trimOf(p)} caption={event.caption} />
+							{@render preview(p, s, item.thumb, item.month)}
 						{/each}
 						{#if items.length > 6}<span class="muted small">+ {items.length - 6}</span>{/if}
 					</div>
@@ -993,6 +1018,13 @@
 		font-weight: 600;
 		background: var(--warn-soft);
 		color: var(--warn);
+	}
+	.month {
+		display: block;
+		width: calc(100% - 20px);
+		margin: 10px 10px 0;
+		min-height: 38px;
+		font-size: 0.9rem;
 	}
 	.qty {
 		display: flex;

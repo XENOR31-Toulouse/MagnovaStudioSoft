@@ -1,9 +1,22 @@
 // Calcul d'une planche A4 : partagé entre le serveur (PDF) et le client (taille d'envoi).
 
+import { CAL_PHOTO } from './calendar';
+
 export const A4 = { w: 210, h: 297 } as const;
 export const PRINT_DPI = 300;
 
 export type Format = { width_mm: number; height_mm: number; bleed_mm: number };
+/** Modèle imprimé autour de la photo (null : la photo seule). */
+export type Template = 'calendar';
+
+/** Format de la photo que le client recadre : le produit lui-même, ou la fenêtre photo du modèle. */
+export const photoFormat = <T extends Format>(p: T & { template?: Template | null }): Format => (p.template === 'calendar' ? CAL_PHOTO : p);
+
+/** Aperçu d'une photo commandée : proportions et part de fond perdu à masquer. */
+export function ratioTrim(p: Format & { template?: Template | null }) {
+	const f = photoFormat(p);
+	return { ratio: f.width_mm / f.height_mm, trim: { x: f.bleed_mm / f.width_mm, y: f.bleed_mm / f.height_mm } };
+}
 export type SheetSettings = { margin_mm: number; spacing_mm: number };
 
 export type Cell = { x: number; y: number }; // coin haut-gauche de la case (fond perdu inclus), en mm depuis le haut-gauche de la page

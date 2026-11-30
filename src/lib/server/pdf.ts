@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
+import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
 import QRCode from 'qrcode';
-import { A4 } from '#lib/layout.ts';
+import { CAL, WEEKDAYS, dayX, monthColor, monthName, monthWeeks, octagon } from '#lib/calendar.ts';
+import { A4, type Template } from '#lib/layout.ts';
 import { euros } from '#lib/pricing.ts';
 import type { OfferProduct, Shape } from '#lib/types.ts';
 import { formatNumber, kindsPhrase, units } from '#lib/types.ts';
@@ -37,6 +38,31 @@ function mmPage(page: PDFPage, heightMm: number) {
 		},
 		image(img: PDFImage, x: number, top: number, w: number, h: number) {
 			page.drawImage(img, { x: x * PT, y: y(top + h), width: w * PT, height: h * PT });
+		},
+		/** Texte centré sur (cx, cy), tourné de `angle` degrés (sens inverse des aiguilles). */
+		centered(s: string, cx: number, cy: number, size: number, font: PDFFont, angle = 0, color = BLACK) {
+			const t = clean(font, s);
+			const w = font.widthOfTextAtSize(t, size);
+			const a = (angle * Math.PI) / 180;
+			const [ux, uy, vx, vy] = [Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a)];
+			const mid = size * 0.35; // demi-hauteur des capitales
+			page.drawText(t, {
+				x: cx * PT - ux * (w / 2) - vx * mid,
+				y: y(cy) - uy * (w / 2) - vy * mid,
+				size,
+				font,
+				color,
+				rotate: degrees(angle)
+			});
+		},
+		polygon(points: [number, number][], ox: number, oy: number, thickness: number, color = BLACK) {
+			points.forEach(([x1, y1], i) => {
+				const [x2, y2] = points[(i + 1) % points.length];
+				page.drawLine({ start: { x: (ox + x1) * PT, y: y(oy + y1) }, end: { x: (ox + x2) * PT, y: y(oy + y2) }, thickness, color });
+			});
+		},
+		rect(x: number, top: number, w: number, h: number, color: ReturnType<typeof rgb>) {
+			page.drawRectangle({ x: x * PT, y: y(top + h), width: w * PT, height: h * PT, color });
 		}
 	};
 }
@@ -51,7 +77,37 @@ export type SheetCell = {
 	shape: Shape;
 	image: string;
 	orderNumber: number;
+	template?: Template | null;
+	month?: string | null;
 };
+
+const hex = (h: string) => rgb(...([1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255) as [number, number, number]));
+
+/** Magnet calendrier : octogone de coupe, marque sur les 4 côtés, photo, bande du mois et grille. */
+function drawCalendar(p: ReturnType<typeof mmPage>, c: SheetCell, img: PDFImage, f: { bold: PDFFont; font: PDFFont; italic: PDFFont }) {
+	const { x, y } = c;
+	const month = c.month ?? '';
+	p.polygon(octagon(), x, y, 0.6, GREY);
+	const i = CAL.brandInset;
+	p.centered(CAL.brand, x + CAL.w / 2, y + i, 7.5, f.bold);
+	p.centered(CAL.brand, x + CAL.w / 2, y + CAL.h - i, 7.5, f.bold, 180);
+	p.centered(CAL.brand, x + i, y + CAL.h / 2, 7.5, f.bold, 90);
+	p.centered(CAL.brand, x + CAL.w - i, y + CAL.h / 2, 7.5, f.bold, -90);
+
+	const { strip, photo, grid } = CAL;
+	p.image(img, x + photo.x, y + photo.y, photo.w, photo.h);
+	if (month) {
+		p.rect(x + strip.x, y + strip.y, strip.w, strip.h, hex(monthColor(month)));
+		p.centered(monthName(month), x + strip.x + strip.w / 2, y + strip.y + strip.h / 2, 8, f.italic, 90);
+		WEEKDAYS.forEach((d, col) => p.centered(d, x + dayX(col), y + grid.head, 5, f.font));
+		p.line(x + grid.left, y + grid.line, x + grid.right, y + grid.line, 0.4);
+		monthWeeks(month).forEach((week, row) =>
+			week.forEach((day, col) => day && p.centered(String(day), x + dayX(col), y + grid.row0 + row * grid.step, 5, f.font))
+		);
+	}
+	// Numéro de commande dans le coin coupé en bas à droite (chute après découpe).
+	p.centered(`#${formatNumber(c.orderNumber)}`, x + CAL.w - 3.2, y + CAL.h - 1.6, 4, f.font, 45, GREY);
+}
 
 /**
  * Planche A4 à 300 dpi, en taille réelle, formats mélangés : chaque case contient l'image avec son fond perdu.
@@ -65,6 +121,9 @@ export async function sheetPdf(opts: { title: string; settings: Settings; cells:
 	const font = await doc.embedFont(StandardFonts.Helvetica);
 	const serif = opts.caption ? await doc.embedFont(StandardFonts.TimesRomanItalic) : null;
 	const p = mmPage(page, A4.h);
+	const calFonts = opts.cells.some((c) => c.template === 'calendar')
+		? { font, bold: await doc.embedFont(StandardFonts.HelveticaBold), italic: await doc.embedFont(StandardFonts.TimesRomanItalic) }
+		: null;
 
 	const images = new Map<string, PDFImage>();
 	const markGap = 0.4; // mm entre la case et le trait
@@ -75,6 +134,10 @@ export async function sheetPdf(opts: { title: string; settings: Settings; cells:
 		if (!img) {
 			img = await doc.embedJpg(await readFile(c.image));
 			images.set(c.image, img);
+		}
+		if (c.template === 'calendar' && calFonts) {
+			drawCalendar(p, c, img, calFonts);
+			continue;
 		}
 		p.image(img, c.x, c.y, c.w, c.h);
 		if (opts.caption && serif) captionBand(page, serif, opts.caption, c);

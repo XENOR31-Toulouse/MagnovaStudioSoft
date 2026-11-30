@@ -21,12 +21,20 @@ it('ajoute la forme cœur à une base créée avant la v1, sans perdre les donn�
 	process.env.DATA_DIR = dir;
 	const { all, run } = await import('./db');
 	run("INSERT INTO products (name, width_mm, height_mm, shape) VALUES ('Cœur', 57, 53, 'heart')");
-	expect(all<{ name: string }>('SELECT name FROM products ORDER BY id').map((r) => r.name)).toEqual(['Carré', 'Cœur']);
+	expect(all<{ name: string }>("SELECT name FROM products WHERE kind = 'magnet' AND template IS NULL ORDER BY id").map((r) => r.name)).toEqual(['Carré', 'Cœur']);
 	// v2 : les anciens produits deviennent des magnets, et on peut créer d'autres objets.
 	expect(all<{ kind: string }>('SELECT kind FROM products WHERE id = 1')[0].kind).toBe('magnet');
 	run("INSERT INTO products (name, width_mm, height_mm, shape, kind) VALUES ('Badge', 45, 45, 'round', 'badge')");
 	expect(() => run("INSERT INTO products (name, width_mm, height_mm, kind) VALUES ('X', 1, 1, 'mug')")).toThrow();
 	run("DELETE FROM products WHERE name = 'Badge'");
+	// v3 : badges et décapsuleurs ajoutés désactivés, sans recréer les magnets.
+	expect(all("SELECT * FROM products WHERE kind = 'magnet' AND template IS NULL")).toHaveLength(2);
+	// v5 : magnet calendrier ajouté désactivé ; les photos gardent leur mois.
+	expect(all("SELECT * FROM products WHERE template = 'calendar' AND active = 0")).toHaveLength(1);
+	expect(all('PRAGMA table_info(order_items)').map((c: any) => c.name)).toContain('month');
+	run("DELETE FROM products WHERE template = 'calendar'");
+	expect(all("SELECT * FROM products WHERE kind != 'magnet' AND active = 0")).toHaveLength(8);
+	run("DELETE FROM products WHERE kind != 'magnet'");
 	// La clé étrangère pointe toujours vers products (pas vers une table renommée).
 	expect(all<{ table: string }>('PRAGMA foreign_key_list(product_packs)')[0].table).toBe('products');
 	run('DELETE FROM products WHERE id = 1');
