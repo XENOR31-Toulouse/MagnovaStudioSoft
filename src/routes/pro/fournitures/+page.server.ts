@@ -1,0 +1,88 @@
+import { fail } from '@sveltejs/kit';
+import { all, get, run, tx } from '#lib/server/db.ts';
+import { setSetting } from '#lib/server/settings.ts';
+import { alertMinutes, createDefaultSupplies, packingList, restock, setStock, supplyStatus } from '#lib/server/supplies.ts';
+import type { Actions, PageServerLoad } from './$types';
+
+export const load: PageServerLoad = ({ depends }) => {
+	depends('app:agent');
+	// Prochain événement (en cours, sinon le plus proche à venir) : sa liste à emporter.
+	const next = get<{ id: number; name: string; date: string }>(
+		`SELECT id, name, date FROM events WHERE status != 'closed'
+		 ORDER BY status = 'open' DESC, date >= date('now') DESC, ABS(julianday(date) - julianday('now')) LIMIT 1`
+	);
+	return {
+		supplies: supplyStatus(),
+		products: all<{ id: number; name: string; active: number }>('SELECT id, name, active FROM products ORDER BY active DESC, id'),
+		alertMin: alertMinutes(),
+		next: next ? { ...next, list: packingList(next.id) } : null
+	};
+};
+
+function readSupply(f: FormData) {
+	const name = String(f.get('name') ?? '').trim().slice(0, 80);
+	const per = String(f.get('per'));
+	const products = f.getAll('products').map(Number).filter(Number.isInteger);
+	if (!name) return 'Nom obligatoire.';
+	if (per !== 'piece' && per !== 'sheet') return 'Consommation invalide.';
+	return { name, per, products: per === 'piece' ? products : [] };
+}
+
+const link = (id: number, products: number[]) => {
+	run('DELETE FROM product_supplies WHERE supply_id = ?', id);
+	for (const p of products) run('INSERT OR IGNORE INTO product_supplies (product_id, supply_id) VALUES (?, ?)', p, id);
+};
+
+const int = (v: FormDataEntryValue | null) => {
+	const s = String(v ?? '').trim();
+	return s === '' ? null : Number(s);
+};
+
+export const actions: Actions = {
+	create: async ({ request }) => {
+		const f = await request.formData();
+		const s = readSupply(f);
+		if (typeof s === 'string') return fail(400, { error: s });
+		const stock = int(f.get('stock'));
+		if (stock !== null && !(Number.isInteger(stock) && stock >= 0)) return fail(400, { error: 'Stock invalide.' });
+		tx(() => {
+			const { id } = run('INSERT INTO supplies (name, per, stock) VALUES (?, ?, ?)', s.name, s.per, stock);
+			link(id, s.products);
+		});
+	},
+	update: async ({ request }) => {
+		const f = await request.formData();
+		const s = readSupply(f);
+		if (typeof s === 'string') return fail(400, { error: s });
+		const id = Number(f.get('id'));
+		const stock = int(f.get('stock'));
+		try {
+			tx(() => {
+				run('UPDATE supplies SET name = ?, per = ? WHERE id = ?', s.name, s.per, id);
+				setStock(id, stock);
+				link(id, s.products);
+			});
+		} catch (e) {
+			return fail(400, { error: (e as Error).message });
+		}
+	},
+	restock: async ({ request }) => {
+		const f = await request.formData();
+		try {
+			restock(Number(f.get('id')), Number(f.get('quantity')));
+		} catch (e) {
+			return fail(400, { error: (e as Error).message });
+		}
+	},
+	delete: async ({ request }) => {
+		run('DELETE FROM supplies WHERE id = ?', Number((await request.formData()).get('id')));
+	},
+	defaults: () => {
+		createDefaultSupplies();
+	},
+	alert: async ({ request }) => {
+		const m = Number((await request.formData()).get('minutes'));
+		if (!(Number.isInteger(m) && m >= 0 && m <= 600)) return fail(400, { error: 'Durée invalide.' });
+		setSetting('supply_alert_min', String(m));
+	}
+};

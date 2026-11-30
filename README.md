@@ -34,6 +34,10 @@ et les planches A4 payées s'impriment toutes seules. Le plan complet est dans
 - **Commande au stand** (Direct › + Commande au stand) : la page client en « mode stand » sur la tablette,
   pour un client sans téléphone ou sans réseau. Photo prise avec la tablette, galerie, ou QR « envoi seul »
   que le client scanne pour juste envoyer ses photos ; encaissée tout de suite (ou plus tard).
+- **Fournitures** (dos aimantés, épingles, attaches, papier) : stock décompté à chaque planche imprimée
+  (par pièce ou par planche), rythme des 3 dernières heures et « tient encore ≈ 1 h », bandeau d'alerte
+  dans l'espace pro, format masqué aux clients quand une de ses fournitures est à 0, liste à emporter
+  calculée sur l'événement passé du même nom (+ 10 %). Un stock vide (« à compter ») ne bloque rien.
 - **Agent d'impression** (`agent/`) : imprime les planches payées avec SumatraPDF en `noscale`,
   garde sa file en cas de coupure réseau, n'imprime jamais deux fois la même demande.
 - **Sécurité / RGPD** : mot de passe argon2, liens d'événement non devinables, photos ré-encodées

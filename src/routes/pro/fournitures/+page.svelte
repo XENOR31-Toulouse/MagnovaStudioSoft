@@ -1,0 +1,292 @@
+<script lang="ts">
+	import { enhance } from '$app/forms';
+	import type { PageProps } from './$types';
+
+	let { data, form }: PageProps = $props();
+	type S = (typeof data.supplies)[number];
+
+	const keep = () => ({ update }: { update: (o?: { reset?: boolean }) => Promise<void> }) => update({ reset: false });
+	const lasts = (s: S) => {
+		if (s.stock === null) return 'stock à compter';
+		if (s.out) return s.products.length ? 'épuisé · masqué aux clients' : 'épuisé';
+		if (s.hoursLeft === null) return 'pas encore utilisé aujourd’hui';
+		if (s.hoursLeft >= 12) return 'toute la journée';
+		return s.hoursLeft < 1 ? `environ ${Math.max(5, Math.round((s.hoursLeft * 60) / 5) * 5)} min` : `environ ${Math.round(s.hoursLeft)} h`;
+	};
+	const unit = (s: S) => (s.per === 'sheet' ? 'feuille' : 'pièce');
+	const alerts = $derived(data.supplies.filter((s) => s.low));
+</script>
+
+<svelte:head><title>Fournitures · Magnova pro</title></svelte:head>
+
+<h1>Fournitures</h1>
+<p class="muted">
+	Ce qu’il faut pour monter chaque pièce. Le stock baisse tout seul quand une planche sort de l’imprimante.
+	Quand une fourniture tombe à 0, les formats qui en ont besoin ne sont plus proposés aux clients.
+</p>
+{#if form?.error}<p class="error">{form.error}</p>{/if}
+
+{#each alerts as s (s.id)}
+	<div class="alert">
+		<div>
+			<strong>⚠ {s.name} : {s.out ? 'épuisé' : `plus que ${s.stock}`}</strong>
+			<span>
+				{#if s.out}{s.products.length ? `${s.products.map((p) => p.name).join(', ')} : masqué aux clients jusqu’au réassort.` : 'À racheter.'}
+				{:else}Au rythme des 3 dernières heures ({s.perHour} par heure), il en reste pour {lasts(s)}.{/if}
+			</span>
+		</div>
+		<form method="POST" action="?/restock" use:enhance class="row">
+			<input type="hidden" name="id" value={s.id} />
+			<input name="quantity" type="number" min="1" placeholder="Qté" required style="width: 90px" />
+			<button>J’en ai rajouté</button>
+		</form>
+	</div>
+{/each}
+
+{#if data.supplies.length}
+	<div class="card list">
+		{#each data.supplies as s (s.id)}
+			<article class:low={s.low}>
+				<div class="main">
+					<strong>{s.name}</strong>
+					<small>
+						{#if s.per === 'sheet'}une par planche imprimée{:else if s.products.length}{s.products.map((p) => p.name).join(', ')}{:else}<span class="error">liée à aucun format</span>{/if}
+					</small>
+				</div>
+				<div class="stock">
+					<span class="serif">{s.stock ?? '—'}</span>
+					<small>{s.stock === null ? '' : `${unit(s)}${(s.stock ?? 0) > 1 ? 's' : ''}`}</small>
+				</div>
+				<div class="rate"><span>{s.perHour ? `${s.perHour} / h` : '—'}</span><small>rythme</small></div>
+				<div class="left" class:warn={s.low && !s.out} class:bad={s.out}>{lasts(s)}</div>
+				<form method="POST" action="?/restock" use:enhance class="add">
+					<input type="hidden" name="id" value={s.id} />
+					<input name="quantity" type="number" min="1" placeholder="+ Qté" required aria-label="Quantité ajoutée" />
+					<button>Ajouter</button>
+				</form>
+				<details>
+					<summary>Modifier</summary>
+					<form method="POST" action="?/update" use:enhance={keep} class="stack edit">
+						<input type="hidden" name="id" value={s.id} />
+						<div class="row">
+							<label style="flex: 2; min-width: 200px">Nom <input name="name" value={s.name} required /></label>
+							<label style="flex: 1; min-width: 160px">
+								Consommée
+								<select name="per" value={s.per}>
+									<option value="piece">une par pièce</option>
+									<option value="sheet">une par planche</option>
+								</select>
+							</label>
+							<label style="flex: 1; min-width: 140px">Stock compté <input name="stock" type="number" min="0" value={s.stock ?? ''} placeholder="à compter" /></label>
+						</div>
+						{#if s.per === 'piece'}
+							<fieldset>
+								<legend>Sert pour</legend>
+								{#each data.products as p (p.id)}
+									<label class="check" class:off={!p.active}><input type="checkbox" name="products" value={p.id} checked={s.products.some((x) => x.id === p.id)} />{p.name}</label>
+								{/each}
+							</fieldset>
+						{/if}
+						<div class="row">
+							<button class="primary">Enregistrer</button>
+							<button formaction="?/delete" class="danger" onclick={(e) => !confirm(`Supprimer « ${s.name} » ?`) && e.preventDefault()}>Supprimer</button>
+						</div>
+					</form>
+				</details>
+			</article>
+		{/each}
+	</div>
+{:else}
+	<form method="POST" action="?/defaults" use:enhance class="card stack">
+		<h2>Commencer</h2>
+		<p class="muted" style="margin: 0">
+			Crée une fourniture par format actif (dos aimanté, dos à épingle, attache…) et le papier photo.
+			Les stocks restent « à compter » : rien n’est masqué tant que tu ne les as pas saisis.
+		</p>
+		<div><button class="primary">Créer les fournitures de base</button></div>
+	</form>
+{/if}
+
+<div class="grid2">
+	{#if data.next}
+		<section class="card stack">
+			<span class="eyebrow">À emporter · {data.next.name}</span>
+			{#if data.next.list}
+				<p class="muted" style="margin: 0">D’après {data.next.list.from.name} ({new Date(data.next.list.from.date).toLocaleDateString('fr-FR', { dateStyle: 'medium' })}), plus 10 % de marge :</p>
+				<ul class="pack">
+					{#each data.next.list.items as i (i.id)}
+						<li>
+							<span>{i.name}</span>
+							<strong>{i.need}</strong>
+							{#if i.missing}<em class="bad">il en manque {i.missing}</em>{:else if i.missing === 0}<em class="good">en stock</em>{/if}
+						</li>
+					{/each}
+				</ul>
+				<button type="button" onclick={() => window.print()}>Imprimer la liste</button>
+			{:else}
+				<p class="muted" style="margin: 0">La liste se calcule à partir d’un événement passé : elle apparaîtra après le premier.</p>
+			{/if}
+		</section>
+	{/if}
+	<form method="POST" action="?/alert" use:enhance={keep} class="card stack">
+		<span class="eyebrow">Alerte</span>
+		<label>Prévenir quand il reste moins de (minutes de vente) <input name="minutes" type="number" min="0" max="600" value={data.alertMin} /></label>
+		<div><button>Enregistrer</button></div>
+	</form>
+</div>
+
+<details class="card">
+	<summary>Nouvelle fourniture</summary>
+	<form method="POST" action="?/create" use:enhance class="stack" style="margin-top: 12px">
+		<div class="row">
+			<label style="flex: 2; min-width: 200px">Nom <input name="name" required placeholder="Film brillant 50 mm" /></label>
+			<label style="flex: 1; min-width: 160px">
+				Consommée
+				<select name="per">
+					<option value="piece">une par pièce</option>
+					<option value="sheet">une par planche</option>
+				</select>
+			</label>
+			<label style="flex: 1; min-width: 140px">Stock <input name="stock" type="number" min="0" placeholder="à compter" /></label>
+		</div>
+		<fieldset>
+			<legend>Sert pour (une par pièce)</legend>
+			{#each data.products as p (p.id)}
+				<label class="check" class:off={!p.active}><input type="checkbox" name="products" value={p.id} />{p.name}</label>
+			{/each}
+		</fieldset>
+		<div><button class="primary">Ajouter</button></div>
+	</form>
+</details>
+
+<style>
+	.alert {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: 16px;
+		flex-wrap: wrap;
+		padding: 14px 18px;
+		border-radius: 16px;
+		background: var(--warn-soft);
+	}
+	.alert strong {
+		color: var(--warn);
+		display: block;
+	}
+	.alert span {
+		font-size: 0.85rem;
+	}
+	.list {
+		padding: 0;
+	}
+	article {
+		display: grid;
+		grid-template-columns: minmax(180px, 2fr) 90px 80px minmax(130px, 1.2fr) auto;
+		gap: 12px 16px;
+		align-items: center;
+		padding: 14px 18px;
+		border-top: 1px solid var(--line);
+	}
+	article:first-child {
+		border-top: 0;
+	}
+	@media (max-width: 860px) {
+		article {
+			grid-template-columns: 1fr 1fr;
+		}
+	}
+	.main,
+	.stock,
+	.rate {
+		display: flex;
+		flex-direction: column;
+	}
+	small {
+		color: var(--muted);
+		font-size: 0.78rem;
+	}
+	.stock .serif {
+		font: 400 1.4rem var(--serif);
+		line-height: 1.1;
+	}
+	.low .stock .serif {
+		color: var(--warn);
+	}
+	.left {
+		font-size: 0.9rem;
+	}
+	.warn {
+		color: var(--warn);
+		font-weight: 600;
+	}
+	.bad {
+		color: var(--danger);
+		font-weight: 600;
+	}
+	.good {
+		color: var(--ok);
+	}
+	.add {
+		display: flex;
+		gap: 6px;
+	}
+	.add input {
+		width: 80px;
+		margin: 0;
+	}
+	details:not(.card) {
+		grid-column: 1 / -1;
+	}
+	summary {
+		cursor: pointer;
+		font-size: 0.85rem;
+		color: var(--accent);
+	}
+	.edit {
+		margin-top: 10px;
+		padding: 14px;
+		background: var(--sand);
+		border-radius: 12px;
+	}
+	fieldset {
+		border: 1px solid var(--line);
+		border-radius: 12px;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px 16px;
+	}
+	.check {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		font-weight: 400;
+	}
+	.check.off {
+		opacity: 0.6;
+	}
+	.grid2 {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+		gap: 16px;
+	}
+	.pack {
+		list-style: none;
+		padding: 0;
+		margin: 0;
+	}
+	.pack li {
+		display: flex;
+		gap: 10px;
+		align-items: baseline;
+		padding: 6px 0;
+		border-bottom: 1px solid var(--line);
+	}
+	.pack li span {
+		flex: 1;
+	}
+	.pack em {
+		font-style: normal;
+		font-size: 0.8rem;
+	}
+</style>

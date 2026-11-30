@@ -10,6 +10,7 @@ import { eventOffer, getEvent } from './catalog';
 import { eventDir, toAbs, toRel } from './files';
 import { notify } from './bus';
 import { purgeDrops } from './drops';
+import { consumeSheet } from './supplies';
 import { sheetPdf } from './pdf';
 import { layoutSlots, sheetSlots, sheetSummary } from './sheets';
 import { getSettings } from './settings';
@@ -295,6 +296,7 @@ export function markSheetPrinted(sheetId: number, requestedAt: number) {
 	if (s.status !== 'ready' || s.print_requested_at !== requestedAt) return true;
 	tx(() => {
 		run("UPDATE sheets SET status = 'printed', printed_at = ? WHERE id = ?", Date.now(), sheetId);
+		consumeSheet(sheetId, s.event_id);
 		refreshOrderStatuses(s.event_id);
 	});
 	notify({ eventId: s.event_id, kind: 'order' });
