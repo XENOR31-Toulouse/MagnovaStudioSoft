@@ -20,7 +20,7 @@
 
 	let { data }: PageProps = $props();
 	// svelte-ignore state_referenced_locally
-	const { event, products, waitMin } = data; // fixe pendant la commande : on ne recharge pas la page
+	const { event, products, waitMin, stand } = data; // fixe pendant la commande : on ne recharge pas la page
 	type Product = (typeof products)[number];
 
 	type Item = {
@@ -51,6 +51,9 @@
 	let email = $state('');
 	let previous = $state<{ token: string; number: number }[]>([]);
 	let picker = $state<HTMLInputElement>();
+	let camera = $state<HTMLInputElement>();
+	/** Envoi par QR (mode stand) : lien, QR et photos déjà reprises. */
+	let drop = $state<{ token: string; qr: string; seen: string[] } | null>(null);
 
 	const product = (id: number) => products.find((p) => p.id === id)!;
 	const current = $derived(product(productId));
@@ -93,7 +96,7 @@
 	const storeKey = `magnova:${event.code}`;
 	onMount(() => {
 		try {
-			previous = JSON.parse(localStorage.getItem(storeKey) ?? '[]');
+			if (!stand) previous = JSON.parse(localStorage.getItem(storeKey) ?? '[]');
 		} catch {
 			/* stockage indisponible */
 		}
@@ -110,7 +113,7 @@
 		}
 	}
 
-	async function addFiles(list: FileList | null) {
+	async function addFiles(list: FileList | File[] | null) {
 		if (!list?.length) return;
 		error = '';
 		step = 'photos';
@@ -151,6 +154,8 @@
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
 		error = '';
+		// Au stand : le bouton cliqué dit comment le client paie (ou « plus tard »).
+		const pay = stand ? ((e.submitter as HTMLButtonElement | null)?.value ?? '') : '';
 		try {
 			// Photo par photo : seules celles pas encore envoyées partent (reprise après coupure).
 			const todo = items.filter((i) => !i.uploadId);
@@ -171,14 +176,19 @@
 					headers: { 'content-type': 'application/json' },
 					body: JSON.stringify({
 						firstName,
-						email,
+						email: stand ? null : email,
+						...(stand ? { stand: true, pay } : {}),
 						items: items.map((i) => ({ upload: i.uploadId, productId: i.productId, copies: i.copies }))
 					})
 				});
 				const body = await r.json().catch(() => ({}));
 				if (!r.ok) throw Object.assign(new Error(body.message ?? `Erreur ${r.status}`), { status: r.status });
-				return body as { token: string; number: number };
+				return body as { token: string; number: number; eventId?: number };
 			});
+			if (stand) {
+				await goto(`/pro/evenements/${stand.eventId}/commandes?nouvelle=${res.number}`);
+				return;
+			}
 			try {
 				localStorage.setItem(storeKey, JSON.stringify([res, ...previous].slice(0, 5)));
 			} catch {
@@ -192,6 +202,39 @@
 			progress = 0;
 		}
 	}
+
+	// ---- mode stand : le client envoie ses photos par QR, la tablette les reprend au fil de l'eau
+	async function openDrop() {
+		error = '';
+		const r = await fetch(`/pro/evenements/${stand!.eventId}/drop`, { method: 'POST' });
+		if (!r.ok) {
+			error = 'Impossible de créer le lien d’envoi.';
+			return;
+		}
+		const { token, qr } = await r.json();
+		drop = { token, qr, seen: [] };
+	}
+	async function pullDrop() {
+		if (!drop) return;
+		const d = drop;
+		const r = await fetch(`/pro/evenements/${stand!.eventId}/drop/${d.token}`);
+		if (!r.ok) return;
+		const { files } = (await r.json()) as { files: string[] };
+		const fresh = files.filter((f) => !d.seen.includes(f));
+		if (!fresh.length) return;
+		d.seen.push(...fresh);
+		const got: File[] = [];
+		for (const f of fresh) {
+			const b = await fetch(`/pro/evenements/${stand!.eventId}/drop/${d.token}/${f}`);
+			if (b.ok) got.push(new File([await b.blob()], f, { type: 'image/jpeg' }));
+		}
+		await addFiles(got);
+	}
+	$effect(() => {
+		if (!drop) return;
+		const t = setInterval(pullDrop, 2500);
+		return () => clearInterval(t);
+	});
 
 	// Choix du format : aperçus à l'échelle (1,25 px par mm). Ailleurs : la photo remplit la place.
 	function previewSize(p: Product, box: number, toScale = false) {
@@ -222,9 +265,15 @@
 {/snippet}
 
 <input bind:this={picker} type="file" accept="image/*" multiple hidden onchange={(e) => { addFiles(e.currentTarget.files); e.currentTarget.value = ''; }} />
+{#if stand}
+	<input bind:this={camera} type="file" accept="image/*" capture="environment" hidden onchange={(e) => { addFiles(e.currentTarget.files); e.currentTarget.value = ''; }} />
+{/if}
 
 <main class="wrap page">
-	<Brand chip={event.name} />
+	<Brand chip={stand ? 'Commande au stand' : event.name} />
+	{#if stand}
+		<p class="standbar"><a href="/pro/evenements/{stand.eventId}/commandes">‹ Retour au direct</a><span>Pour un client sans téléphone, sans réseau, ou avec une photo papier.</span></p>
+	{/if}
 
 	{#if event.status !== 'open'}
 		<section class="closed">
@@ -237,6 +286,14 @@
 	{:else}
 		{@render stepper()}
 
+		{#snippet sources()}
+			<div class="sources">
+				<button type="button" onclick={() => camera?.click()} disabled={!!busy}><span>📷</span><strong>Prendre la photo</strong><small>avec la tablette, même une photo papier</small></button>
+				<button type="button" onclick={() => picker?.click()} disabled={!!busy}><span>🖼</span><strong>Galerie de la tablette</strong><small>clé USB, AirDrop, Bluetooth</small></button>
+				<button type="button" onclick={openDrop} disabled={!!busy}><span>▦</span><strong>Le client envoie ses photos</strong><small>un QR code qui ne fait qu’envoyer</small></button>
+			</div>
+		{/snippet}
+
 		{#if previous.length && step !== 'recap'}
 			<p class="previous">
 				Déjà commandé ici :
@@ -246,12 +303,14 @@
 
 		{#if step === 'format'}
 			<section class="stack">
-				<h1 class="hero">Vos photos en {kindsPhrase(kinds)},<br /><em>prêts en quelques minutes.</em></h1>
-				{#if event.welcome}<p class="muted welcome">{event.welcome}</p>{/if}
-				<div class="chips">
-					{#if waitMin}<span class="chip live"><i></i>Attente actuelle ~ {waitMin} min</span>{/if}
-					<span class="chip">{payText}</span>
-				</div>
+				{#if !stand}
+					<h1 class="hero">Vos photos en {kindsPhrase(kinds)},<br /><em>prêts en quelques minutes.</em></h1>
+					{#if event.welcome}<p class="muted welcome">{event.welcome}</p>{/if}
+					<div class="chips">
+						{#if waitMin}<span class="chip live"><i></i>Attente actuelle ~ {waitMin} min</span>{/if}
+						<span class="chip">{payText}</span>
+					</div>
+				{/if}
 				<p class="eyebrow">Choisis ton format</p>
 				<div class="formats">
 					{#each byKind as p (p.id)}
@@ -269,6 +328,10 @@
 					{/each}
 				</div>
 				<p class="muted tiny">Formats à l’échelle les uns par rapport aux autres.</p>
+				{#if stand}
+					<p class="eyebrow">Puis les photos</p>
+					{@render sources()}
+				{/if}
 			</section>
 		{:else if step === 'photos'}
 			<section class="stack">
@@ -276,7 +339,8 @@
 					{#if steps[0] === 'format'}<button type="button" class="back" onclick={() => (step = 'format')} aria-label="Retour aux formats">‹</button>{/if}
 					Tes photos
 				</h1>
-				{#if steps[0] !== 'format' && event.welcome}<p class="muted welcome">{event.welcome}</p>{/if}
+				{#if steps[0] !== 'format' && event.welcome && !stand}<p class="muted welcome">{event.welcome}</p>{/if}
+				{#if stand}{@render sources()}{/if}
 
 				{#each groups as g (g.p.id)}
 					<div class="group">
@@ -359,9 +423,13 @@
 					{/each}
 					<div class="line total"><span>Total</span><span>{euros(total)}</span></div>
 				</div>
-				<label>Prénom <input bind:value={firstName} required maxlength="40" autocomplete="given-name" placeholder="Pour t’appeler au stand" /></label>
-				<label>Email <span class="muted">(facultatif)</span><input type="email" bind:value={email} maxlength="120" autocomplete="email" /></label>
-				<p class="muted small">
+				{#if stand}
+					<label>Prénom du client <input bind:value={firstName} required maxlength="40" autocomplete="off" placeholder="Pour l’appeler quand c’est prêt" /></label>
+				{:else}
+					<label>Prénom <input bind:value={firstName} required maxlength="40" autocomplete="given-name" placeholder="Pour t’appeler au stand" /></label>
+					<label>Email <span class="muted">(facultatif)</span><input type="email" bind:value={email} maxlength="120" autocomplete="email" /></label>
+				{/if}
+				<p class="muted small" hidden={!!stand}>
 					{payText}, une fois ta commande validée. Tes photos servent uniquement à l’impression et sont supprimées
 					après l’événement. <a href="/confidentialite" target="_blank">Confidentialité</a>
 				</p>
@@ -370,7 +438,18 @@
 					<p class="muted">{busy}</p>
 				{/if}
 				{#if error}<p class="error">{error}</p>{/if}
-				<button class="primary big wide" disabled={!!busy || !firstName.trim()}>Valider la commande · {euros(total)}</button>
+				{#if stand}
+					<p class="eyebrow">Encaisser {euros(total)}</p>
+					<div class="paynow">
+						{#each event.payment.filter((m) => m === 'cash' || m === 'sumup') as m (m)}
+							<button class="ok big" name="pay" value={m} disabled={!!busy || !firstName.trim()}>{m === 'cash' ? 'Espèces' : 'SumUp'}</button>
+						{/each}
+						<button class="big" name="pay" value="" disabled={!!busy || !firstName.trim()}>Plus tard</button>
+					</div>
+					<p class="muted small">Payée tout de suite, elle part à l’impression comme les autres. « Plus tard » : elle attend dans « À encaisser » du Direct.</p>
+				{:else}
+					<button class="primary big wide" disabled={!!busy || !firstName.trim()}>Valider la commande · {euros(total)}</button>
+				{/if}
 			</form>
 		{/if}
 	{/if}
@@ -398,6 +477,18 @@
 	</div>
 {/if}
 
+{#if drop}
+	<div class="qr-overlay" role="dialog" aria-modal="true" aria-label="Le client envoie ses photos">
+		<div class="qr-box">
+			<p class="eyebrow">Envoi des photos du client</p>
+			<div class="qr">{@html drop.qr}</div>
+			<p>Le client scanne ce code et choisit ses photos : elles arrivent ici, en {productTitle(current).toLowerCase()}. Rien à payer en ligne.</p>
+			<p class="got">{drop.seen.length ? `✓ ${drop.seen.length} photo${drop.seen.length > 1 ? 's' : ''} reçue${drop.seen.length > 1 ? 's' : ''}` : 'En attente des photos…'}</p>
+			<button class="primary big wide" onclick={() => (drop = null)}>{drop.seen.length ? 'Continuer avec ces photos' : 'Fermer'}</button>
+		</div>
+	</div>
+{/if}
+
 {#if editing}
 	{@const p = product(editing.productId)}
 	<Editor
@@ -413,6 +504,82 @@
 {/if}
 
 <style>
+	.standbar {
+		display: flex;
+		gap: 12px;
+		flex-wrap: wrap;
+		align-items: baseline;
+		margin: 4px 0 0;
+		font-size: 0.85rem;
+		color: var(--muted);
+	}
+	.sources {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 8px;
+	}
+	.sources button {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 4px;
+		text-align: left;
+		padding: 12px;
+		font-size: 0.85rem;
+		background: var(--surface);
+		border: 1px solid var(--linen);
+		border-radius: 16px;
+		color: var(--ink);
+	}
+	.sources span {
+		font-size: 1.3rem;
+		color: var(--accent);
+	}
+	.sources small {
+		color: var(--muted);
+		font-weight: 400;
+		font-size: 0.72rem;
+	}
+	.paynow {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+		gap: 10px;
+	}
+	.qr-overlay {
+		position: fixed;
+		inset: 0;
+		z-index: 100;
+		display: grid;
+		place-items: center;
+		padding: 16px;
+		background: rgb(56 39 41 / 0.55);
+	}
+	.qr-box {
+		background: var(--bg);
+		border-radius: 22px;
+		padding: 24px;
+		max-width: 380px;
+		width: 100%;
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+		text-align: center;
+	}
+	.qr-box .qr {
+		background: #fff;
+		border-radius: 14px;
+		padding: 12px;
+	}
+	.qr-box .qr :global(svg) {
+		width: 100%;
+		height: auto;
+		display: block;
+	}
+	.qr-box .got {
+		font-weight: 600;
+		color: var(--ok);
+		margin: 0;
+	}
 	.page {
 		max-width: 560px;
 		padding-bottom: 150px;

@@ -37,6 +37,7 @@
 	<div>
 		<span class="eyebrow">Commandes payées</span><strong>{r.orders}</strong>
 		<small class:bad={r.unpaid > 0}>{r.unpaid ? `${r.unpaid} jamais payée${r.unpaid > 1 ? 's' : ''} (${pct(r.unpaid, r.total)} %)` : 'toutes payées'}</small>
+		{#if r.stand.orders}<small>dont {r.stand.orders} saisie{r.stand.orders > 1 ? 's' : ''} au stand · {euros(r.stand.revenue)}</small>{/if}
 	</div>
 	<div><span class="eyebrow">Panier moyen</span><strong>{euros(r.basket)}</strong><small>{String(r.perOrder).replace('.', ',')} pièces par client</small></div>
 	<div>
