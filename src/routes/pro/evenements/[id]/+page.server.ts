@@ -51,14 +51,23 @@ export const actions: Actions = {
 		if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return fail(400, { error: 'Nom et date obligatoires.' });
 		if (!methods.length) return fail(400, { error: 'Choisis au moins un moyen de paiement.' });
 		if (!['full', 'delay', 'immediate'].includes(mode)) return fail(400, { error: 'Mode d’impression invalide.' });
+		// Rentabilité (facultatif) : vide = pas renseigné.
+		const feeRaw = String(f.get('stand_fee') ?? '').trim();
+		const fee = feeRaw ? parseEuros(feeRaw) : null;
+		if (feeRaw && fee === null) return fail(400, { error: 'Prix de l’emplacement invalide.' });
+		const hoursRaw = String(f.get('stand_hours') ?? '').trim().replace(',', '.');
+		const hours = hoursRaw ? Number(hoursRaw) : null;
+		if (hours !== null && !(hours > 0 && hours <= 24)) return fail(400, { error: 'Heures de stand invalides (entre 0 et 24).' });
 		run(
-			'UPDATE events SET name = ?, date = ?, welcome = ?, payment_methods = ?, print_mode = ?, print_delay_min = ? WHERE id = ?',
+			'UPDATE events SET name = ?, date = ?, welcome = ?, payment_methods = ?, print_mode = ?, print_delay_min = ?, stand_fee_cents = ?, stand_hours = ? WHERE id = ?',
 			name,
 			date,
 			String(f.get('welcome') ?? '').slice(0, 500),
 			methods.join(','),
 			mode,
 			delay,
+			fee,
+			hours,
 			Number(params.id)
 		);
 		return { saved: 'Réglages enregistrés.' };

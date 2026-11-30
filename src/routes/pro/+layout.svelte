@@ -23,6 +23,7 @@
 	);
 	const globalLinks = [
 		['/pro', 'Événements'],
+		['/pro/saison', 'Saison'],
 		['/pro/produits', 'Produits'],
 		['/pro/fournitures', 'Fournitures'],
 		['/pro/reglages', 'Réglages']

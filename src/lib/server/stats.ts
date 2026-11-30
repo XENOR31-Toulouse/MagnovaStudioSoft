@@ -30,6 +30,69 @@ export function liveStats(eventId: number, now = Date.now()) {
 	return { ...money, magnets, sheets, waitMin: waitEstimate(eventId, now) };
 }
 
+/**
+ * Ce que l'événement a rapporté une fois payés l'emplacement et la matière.
+ * Matière = chaque pièce sortie de l'imprimante (refaites comprises) × le coût de son format.
+ */
+export function eventMargin(eventId: number) {
+	const e = get<{ stand_fee_cents: number | null; stand_hours: number | null }>('SELECT stand_fee_cents, stand_hours FROM events WHERE id = ?', eventId)!;
+	const revenue = get<{ n: number }>(`SELECT COALESCE(SUM(total_cents), 0) AS n FROM orders WHERE event_id = ? AND ${PAID}`, eventId)!.n;
+	const m = get<{ material: number; pieces: number; unknown: number }>(
+		`SELECT COALESCE(SUM(p.cost_cents), 0) AS material, COUNT(*) AS pieces, COUNT(*) - COUNT(p.cost_cents) AS unknown
+		 FROM sheet_slots ss JOIN sheets s ON s.id = ss.sheet_id AND s.status = 'printed'
+		 JOIN order_items oi ON oi.id = ss.order_item_id JOIN products p ON p.id = oi.product_id
+		 WHERE s.event_id = ?`,
+		eventId
+	)!;
+	const fee = e.stand_fee_cents ?? 0;
+	const margin = revenue - fee - m.material;
+	return {
+		revenue,
+		fee,
+		material: m.material,
+		margin,
+		pieces: m.pieces,
+		hours: e.stand_hours,
+		perHour: e.stand_hours ? Math.round(margin / e.stand_hours) : null,
+		// Ce qui manque pour que le calcul soit complet.
+		missing: { fee: e.stand_fee_cents === null, hours: !e.stand_hours, cost: m.unknown > 0 }
+	};
+}
+
+/** Saison : les événements d'une année qui ont eu des ventes, du plus récent au plus ancien. */
+export function seasonReport(year: number) {
+	const events = all<{ id: number; name: string; date: string; status: string }>(
+		`SELECT e.id, e.name, e.date, e.status FROM events e
+		 WHERE substr(e.date, 1, 4) = ? AND EXISTS (SELECT 1 FROM orders o WHERE o.event_id = e.id AND o.${PAID})
+		 ORDER BY e.date DESC, e.id DESC`,
+		String(year)
+	).map((e) => ({ ...e, ...eventMargin(e.id) }));
+	const sum = (k: 'revenue' | 'fee' | 'material' | 'margin' | 'pieces') => events.reduce((s, e) => s + e[k], 0);
+	const timed = events.filter((e) => e.hours);
+	const hours = timed.reduce((s, e) => s + e.hours!, 0);
+	const ranked = [...timed].sort((a, b) => b.perHour! - a.perHour!);
+	const years = all<{ y: string }>(
+		`SELECT DISTINCT substr(e.date, 1, 4) AS y FROM events e WHERE EXISTS (SELECT 1 FROM orders o WHERE o.event_id = e.id AND o.${PAID}) ORDER BY y DESC`
+	).map((r) => Number(r.y));
+	return {
+		year,
+		years,
+		events,
+		totals: {
+			revenue: sum('revenue'),
+			fee: sum('fee'),
+			material: sum('material'),
+			margin: sum('margin'),
+			pieces: sum('pieces'),
+			hours,
+			perHour: hours ? Math.round(timed.reduce((s, e) => s + e.margin, 0) / hours) : null
+		},
+		best: ranked.length > 1 ? ranked[0] : null,
+		worst: ranked.length > 1 ? ranked.at(-1)! : null,
+		incomplete: events.some((e) => e.missing.fee || e.missing.hours || e.missing.cost)
+	};
+}
+
 /** Bilan d'un événement : tout ce qu'affichent les graphiques. */
 export function eventReport(eventId: number) {
 	const orders = all<{ id: number; status: string; total_cents: number; payment_method: string | null; created_at: number; paid_at: number | null; done: number | null; source: string | null }>(
@@ -88,6 +151,7 @@ export function eventReport(eventId: number) {
 	);
 
 	return {
+		margin: eventMargin(eventId),
 		revenue,
 		cash,
 		sumup,

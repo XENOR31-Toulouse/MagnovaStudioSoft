@@ -43,6 +43,8 @@ export type Product = {
 	shape: Shape;
 	kind: Kind;
 	active: number;
+	/** Coût matière d'une pièce (dos, film, papier, encre), en centimes ; null = pas renseigné. */
+	cost_cents: number | null;
 };
 
 export type EventRow = {
@@ -58,6 +60,8 @@ export type EventRow = {
 	created_at: number;
 	closed_at: number | null;
 	purged_at: number | null;
+	stand_fee_cents: number | null;
+	stand_hours: number | null;
 };
 
 export type Order = {
@@ -90,7 +94,7 @@ export type Sheet = {
 };
 
 /** Un produit tel que proposé sur un événement, avec ses packs au prix de l'événement. */
-export type OfferProduct = Omit<Product, 'active'> & {
+export type OfferProduct = Omit<Product, 'active' | 'cost_cents'> & {
 	packs: { pack_id: number; quantity: number; price_cents: number }[];
 };
 

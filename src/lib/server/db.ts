@@ -178,7 +178,11 @@ const EXTRA_COLUMNS: [table: string, column: string, type: string][] = [
 	['sheet_slots', 'fail_reason', 'TEXT'],
 	['sheet_slots', 'remake', 'INTEGER NOT NULL DEFAULT 0'],
 	// Commande saisie au stand par la tablette (« stand »), sinon par le client lui-même.
-	['orders', 'source', 'TEXT']
+	['orders', 'source', 'TEXT'],
+	// Rentabilité : prix de l'emplacement et heures de stand de l'événement, coût matière d'une pièce.
+	['events', 'stand_fee_cents', 'INTEGER'],
+	['events', 'stand_hours', 'REAL'],
+	['products', 'cost_cents', 'INTEGER']
 ];
 
 function addColumns(d: DatabaseSync) {

@@ -40,6 +40,7 @@
 					<option value="heart">Cœur</option>
 				</select>
 			</label>
+			<label class="num" title="Dos, film, papier, encre : pour la marge dans le bilan et la Saison">Coût matière (€/pièce) <input name="cost" inputmode="decimal" value={p.cost_cents === null ? '' : (p.cost_cents / 100).toFixed(2).replace('.', ',')} placeholder="ex. 0,60" /></label>
 			<label style="display: flex; align-items: center; min-height: 44px"><input type="checkbox" name="active" checked={!!p.active} />Actif</label>
 			<button class="primary">Enregistrer</button>
 		</form>
@@ -77,6 +78,7 @@
 		<label class="num">Largeur (mm) <input name="width_mm" inputmode="decimal" required /></label>
 		<label class="num">Hauteur (mm) <input name="height_mm" inputmode="decimal" required /></label>
 		<label class="num">Fond perdu (mm) <input name="bleed_mm" inputmode="decimal" value="2" required /></label>
+		<label class="num">Coût matière (€/pièce) <input name="cost" inputmode="decimal" placeholder="ex. 0,60" /></label>
 		<label class="num">
 			Forme
 			<select name="shape">
