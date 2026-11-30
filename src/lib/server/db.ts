@@ -96,6 +96,28 @@ CREATE INDEX IF NOT EXISTS orders_event ON orders(event_id, status);
 CREATE INDEX IF NOT EXISTS items_order ON order_items(order_id);
 CREATE INDEX IF NOT EXISTS sheets_event ON sheets(event_id, product_id, status);
 CREATE INDEX IF NOT EXISTS slots_item ON sheet_slots(order_item_id);
+-- Fournitures de montage : stock NULL = pas encore compté (jamais d'alerte ni de format masqué).
+CREATE TABLE IF NOT EXISTS supplies (
+	id INTEGER PRIMARY KEY,
+	name TEXT NOT NULL,
+	per TEXT NOT NULL DEFAULT 'piece' CHECK (per IN ('piece', 'sheet')),
+	stock INTEGER
+);
+CREATE TABLE IF NOT EXISTS product_supplies (
+	product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+	supply_id INTEGER NOT NULL REFERENCES supplies(id) ON DELETE CASCADE,
+	PRIMARY KEY (product_id, supply_id)
+);
+CREATE TABLE IF NOT EXISTS supply_moves (
+	id INTEGER PRIMARY KEY,
+	supply_id INTEGER NOT NULL REFERENCES supplies(id) ON DELETE CASCADE,
+	delta INTEGER NOT NULL,
+	at INTEGER NOT NULL,
+	event_id INTEGER REFERENCES events(id) ON DELETE SET NULL,
+	sheet_id INTEGER
+);
+CREATE INDEX IF NOT EXISTS moves_supply ON supply_moves(supply_id, at);
+CREATE INDEX IF NOT EXISTS moves_event ON supply_moves(event_id);
 `;
 
 let _db: DatabaseSync | undefined;

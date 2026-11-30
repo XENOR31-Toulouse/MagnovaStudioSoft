@@ -24,6 +24,7 @@
 	const globalLinks = [
 		['/pro', 'Événements'],
 		['/pro/produits', 'Produits'],
+		['/pro/fournitures', 'Fournitures'],
 		['/pro/reglages', 'Réglages']
 	];
 
@@ -91,7 +92,16 @@
 				</div>
 			</div>
 		</aside>
-		<main class="stack">{@render children()}</main>
+		<main class="stack">
+			{#if data.supplyAlerts.length && !path.startsWith('/pro/fournitures')}
+				<a class="supply-alert" href="/pro/fournitures">
+					⚠ {data.supplyAlerts
+						.map((s) => `${s.name} : ${s.out ? 'épuisé' : `plus que ${s.stock}${s.hoursLeft !== null ? `, ≈ ${s.hoursLeft < 1 ? `${Math.max(5, Math.round(s.hoursLeft * 12) * 5)} min` : `${Math.round(s.hoursLeft)} h`}` : ''}`}`)
+						.join(' · ')}
+				</a>
+			{/if}
+			{@render children()}
+		</main>
 	</div>
 {/if}
 
@@ -117,6 +127,16 @@
 		padding: 28px 28px 48px;
 		max-width: 1200px;
 		width: 100%;
+	}
+	.supply-alert {
+		display: block;
+		padding: 10px 16px;
+		border-radius: 12px;
+		background: var(--warn-soft);
+		color: var(--warn);
+		font-weight: 600;
+		font-size: 0.9rem;
+		text-decoration: none;
 	}
 	.mark {
 		display: flex;

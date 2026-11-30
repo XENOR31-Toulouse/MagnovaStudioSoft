@@ -2,7 +2,7 @@ import { randomInt } from 'node:crypto';
 import { all, get, run, tx } from './db';
 import type { EventRow, OfferProduct } from '#lib/types.ts';
 
-/** Produits et packs proposés sur un événement (seulement les produits actifs). */
+/** Produits et packs proposés sur un événement : produits actifs, dont aucune fourniture n'est épuisée. */
 export function eventOffer(eventId: number): OfferProduct[] {
 	const rows = all<{
 		product_id: number;
@@ -22,6 +22,7 @@ export function eventOffer(eventId: number): OfferProduct[] {
 		 JOIN product_packs pp ON pp.id = ep.pack_id
 		 JOIN products p ON p.id = pp.product_id
 		 WHERE ep.event_id = ? AND p.active = 1
+		   AND NOT EXISTS (SELECT 1 FROM product_supplies ps JOIN supplies s ON s.id = ps.supply_id WHERE ps.product_id = p.id AND s.stock = 0)
 		 ORDER BY p.id, pp.quantity`,
 		eventId
 	);
