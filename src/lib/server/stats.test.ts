@@ -25,13 +25,13 @@ it('compte par heure de Paris, sépare espèces et SumUp, et repère les command
 		}
 	};
 	add(1, at(9, 30), 'cash', 500, 6);
-	add(2, at(9, 45), 'sumup', 500, 10);
+	add(2, at(9, 45), 'card', 500, 10);
 	add(3, at(15, 10), 'cash', 800, 14);
 	add(4, null, null, 300, null);
 
 	const r = eventReport(ev);
 	expect(r.revenue).toBe(1800);
-	expect([r.cash, r.sumup]).toEqual([1300, 500]);
+	expect([r.cash, r.card]).toEqual([1300, 500]);
 	expect([r.orders, r.unpaid, r.total]).toEqual([3, 1, 4]);
 	expect(r.magnets).toBe(6);
 	expect(r.hourly.map((h) => [h.hour, h.orders, h.waitMin])).toEqual([

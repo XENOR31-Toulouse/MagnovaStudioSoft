@@ -121,11 +121,13 @@
 		: null;
 	const payText = $derived(
 		event.preorder ? 'Tu paies au stand le jour J, on imprime aussitôt' :
-		event.payment.includes('sumup') && event.payment.includes('cash')
-			? 'Espèces ou carte, au stand'
-			: event.payment.includes('sumup')
-				? 'Paiement par carte au stand'
-				: 'Paiement en espèces au stand'
+		event.payOnline
+			? 'Paiement en ligne juste après, ou au stand'
+			: event.payment.includes('card') && event.payment.includes('cash')
+				? 'Espèces ou carte, au stand'
+				: event.payment.includes('card')
+					? 'Paiement par carte au stand'
+					: 'Paiement en espèces au stand'
 	);
 
 	const storeKey = `magnova:${event.code}`;
@@ -509,8 +511,8 @@
 				{#if stand}
 					<p class="eyebrow">Encaisser {euros(due)}{giftCents ? ` (${euros(giftCents)} offerts)` : ''}</p>
 					<div class="paynow">
-						{#each event.payment.filter((m) => m === 'cash' || m === 'sumup') as m (m)}
-							<button class="ok big" name="pay" value={m} disabled={!!busy || !firstName.trim()}>{m === 'cash' ? 'Espèces' : 'SumUp'}</button>
+						{#each event.payment.filter((m) => m === 'cash' || m === 'card') as m (m)}
+							<button class="ok big" name="pay" value={m} disabled={!!busy || !firstName.trim()}>{m === 'cash' ? 'Espèces' : 'Carte'}</button>
 						{/each}
 						<button class="big" name="pay" value="" disabled={!!busy || !firstName.trim()}>Plus tard</button>
 					</div>

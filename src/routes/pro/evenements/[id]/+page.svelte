@@ -56,7 +56,11 @@
 	<fieldset class="row">
 		<legend>Paiements acceptés</legend>
 		<label><input type="checkbox" name="pay_cash" checked={e.payment_methods.includes('cash')} />Espèces</label>
-		<label><input type="checkbox" name="pay_sumup" checked={e.payment_methods.includes('sumup')} />SumUp</label>
+		<label><input type="checkbox" name="pay_card" checked={e.payment_methods.includes('card')} />Carte au stand</label>
+		<label>
+			<input type="checkbox" name="pay_stripe" checked={e.payment_methods.includes('stripe')} disabled={!data.stripe} />En ligne (Stripe)
+			{#if !data.stripe}<span class="muted">· clé STRIPE_SECRET_KEY à ajouter dans .env</span>{/if}
+		</label>
 	</fieldset>
 	<div class="row">
 		<label style="flex: 2; min-width: 220px">

@@ -61,7 +61,7 @@ describe('commande → paiement → planche', () => {
 		const second = orders.createOrder(ev, { firstName: 'Tom', items: [{ upload: await fakeUpload(), productId, copies: 12 }] });
 		const third = orders.createOrder(ev, { firstName: 'Ana', items: [{ upload: await fakeUpload(), productId, copies: 14 }] });
 		await orders.payOrder(first.id, 'cash');
-		await orders.payOrder(second.id, 'sumup'); // 3 + 12 = 15 : planche pleine, envoyée
+		await orders.payOrder(second.id, 'card'); // 3 + 12 = 15 : planche pleine, envoyée
 		await orders.payOrder(third.id, 'cash'); // 14 : sur une nouvelle planche, sans être coupée
 
 		const sheets = all<{ id: number; status: string; pdf_path: string | null; n: number }>(

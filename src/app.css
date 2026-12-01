@@ -24,6 +24,7 @@
 	/* Graphiques : paire validée (lisible en daltonisme, contraste ≥ 3:1). */
 	--series-1: #93405a;
 	--series-2: #c98345;
+	--series-3: #3d7f86;
 	color-scheme: light;
 }
 
@@ -49,6 +50,7 @@
 	--shadow: none;
 	--series-1: #c8628a;
 	--series-2: #b9802e;
+	--series-3: #5fb0b7;
 	color-scheme: dark;
 }
 

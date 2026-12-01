@@ -2,6 +2,7 @@ import { fail, redirect } from '@sveltejs/kit';
 import { all, get, run, tx } from '#lib/server/db.ts';
 import { duplicateEvent } from '#lib/server/catalog.ts';
 import { parseEuros, publicUrl } from '#lib/server/files.ts';
+import { stripeEnabled } from '#lib/server/stripe.ts';
 import type { Kind } from '#lib/types.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -26,7 +27,7 @@ export const load: PageServerLoad = async ({ params, url, parent }) => {
 		id
 	);
 	const { event } = await parent();
-	return { stats, packs, clientUrl: `${publicUrl(url)}/e/${event.code}` };
+	return { stats, packs, clientUrl: `${publicUrl(url)}/e/${event.code}`, stripe: stripeEnabled() };
 };
 
 export const actions: Actions = {
@@ -46,7 +47,7 @@ export const actions: Actions = {
 		const f = await request.formData();
 		const name = String(f.get('name') ?? '').trim();
 		const date = String(f.get('date') ?? '');
-		const methods = ['cash', 'sumup'].filter((m) => f.get(`pay_${m}`));
+		const methods = ['cash', 'card', 'stripe'].filter((m) => f.get(`pay_${m}`));
 		const mode = String(f.get('print_mode'));
 		const delay = Math.max(1, Math.min(120, Number(f.get('print_delay_min')) || 10));
 		if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return fail(400, { error: 'Nom et date obligatoires.' });

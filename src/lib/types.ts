@@ -31,7 +31,8 @@ export function kindsPhrase(kinds: Kind[]) {
 export type EventStatus = 'draft' | 'open' | 'closed';
 export type PrintMode = 'full' | 'delay' | 'immediate';
 export type OrderStatus = 'pending' | 'paid' | 'printing' | 'printed' | 'delivered' | 'cancelled';
-export type PaymentMethod = 'cash' | 'sumup' | 'stripe';
+/** cash, card : encaissés au stand (carte = terminal Stripe) ; stripe : payé en ligne par le client. */
+export type PaymentMethod = 'cash' | 'card' | 'stripe';
 export type SheetStatus = 'filling' | 'ready' | 'printed';
 
 export type Product = {
@@ -100,6 +101,8 @@ export type Order = {
 	offered_pieces: number;
 	/** Passée avant l'ouverture du stand. */
 	preorder: number;
+	/** Payée en ligne : le PaymentIntent Stripe (pour rembourser). */
+	stripe_payment: string | null;
 };
 
 export type Sheet = {
@@ -131,8 +134,8 @@ export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
 
 export const PAYMENT_LABEL: Record<PaymentMethod, string> = {
 	cash: 'Espèces',
-	sumup: 'SumUp',
-	stripe: 'Stripe'
+	card: 'Carte',
+	stripe: 'En ligne'
 };
 
 /** Pourquoi une pièce est à refaire (montage), pour le bilan des pertes. */

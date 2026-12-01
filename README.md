@@ -19,7 +19,7 @@ et les planches A4 payées s'impriment toutes seules. Le plan complet est dans
   événement, produits et packs, réglages (marges, traits de coupe, conservation des photos, jeton de l'agent).
 - **Direct** : indicateurs (encaissé, commandes, magnets, attente), tableau en 3 colonnes À encaisser /
   En impression / À remettre, recherche par numéro ou prénom, alerte quand un client attend trop,
-  aperçu de la planche en cours, encaissement Espèces/SumUp en un clic, sons distincts (nouvelle commande,
+  aperçu de la planche en cours, encaissement Espèces/Carte en un clic, sons distincts (nouvelle commande,
   commande prête), retour haptique sur Android.
 - **Bilan** : chiffre d'affaires comparé à l'événement précédent, commandes par heure, encaissements et
   caisse espèces attendue, formats vendus, temps d'attente face à l'objectif de 10 min, tableau des données,
@@ -92,6 +92,20 @@ Pour tester sur un vrai téléphone, l'appareil photo exige HTTPS : utilise le d
 Les données (base, photos, PDF, sauvegardes) sont dans le volume Docker `data`.
 Caddy obtient le certificat HTTPS tout seul.
 
+## Paiements (Stripe)
+
+- **Au stand** : espèces, ou carte sur le terminal Stripe (ou Tap to Pay) ; on clique « Carte » dans le Direct.
+- **En ligne** : sur son ticket, le client paie par carte, Apple Pay ou Google Pay (Stripe Checkout) ; la commande
+  passe payée toute seule et part à l'impression. À cocher dans les réglages de l'événement. Pas pour les
+  précommandes (payées au stand le jour J, quand le client est là). Une commande payée en ligne puis annulée
+  dans le Direct est remboursée automatiquement.
+
+Pour l'activer : dans le tableau de bord Stripe, copier la clé secrète dans `STRIPE_SECRET_KEY` (`.env`), puis
+Développeurs → Webhooks → ajouter `https://<domaine>/api/stripe/webhook` avec les événements
+`checkout.session.completed` et `checkout.session.async_payment_succeeded`, et copier son secret dans
+`STRIPE_WEBHOOK_SECRET`. Sans webhook, le paiement est quand même validé quand le client revient sur son ticket,
+mais pas s'il ferme la page avant. Essayer d'abord avec les clés de test (`sk_test_…`, carte 4242 4242 4242 4242).
+
 ## Agent d'impression (PC du stand)
 
 1. Installer [Node.js](https://nodejs.org) (LTS) et [SumatraPDF](https://www.sumatrapdfreader.org).
@@ -109,4 +123,4 @@ Caddy obtient le certificat HTTPS tout seul.
 - Tester tôt sur de vrais iPhone et Android (mémoire Safari, HEIC), puis la répétition générale :
   20 commandes depuis plusieurs téléphones, réseau lent, impression, découpe.
 - Empaqueter l'agent en `.exe` (pour l'instant il faut Node sur le PC du stand).
-- Phase 2 : modèles d'événement, export CSV, appli pro installable. Phase 3 : Stripe, emails.
+- Phase 2 : modèles d'événement, export CSV, appli pro installable. Phase 3 : emails.

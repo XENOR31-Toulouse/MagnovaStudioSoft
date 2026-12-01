@@ -6,6 +6,9 @@ services:
     restart: unless-stopped
     environment:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD manquant dans .env}
+      # Paiement en ligne (facultatif) : vides = désactivé.
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       # Heures des tickets, du bilan et de l'export en heure de Paris.
       TZ: Europe/Paris
       PUBLIC_URL: https://${DOMAIN:?DOMAIN manquant dans .env}

@@ -76,7 +76,8 @@
 		<Donut
 			parts={[
 				{ label: 'Espèces', value: r.cash, display: euros(r.cash) },
-				{ label: 'SumUp', value: r.sumup, display: euros(r.sumup) }
+				{ label: 'Carte', value: r.card, display: euros(r.card) },
+				{ label: 'En ligne', value: r.online, display: euros(r.online) }
 			]}
 			center="{cashShare} %"
 			centerSub="espèces"
@@ -131,8 +132,9 @@
 	<table>
 		<tbody>
 			<tr><td>Espèces</td><td>{euros(r.cash)}</td></tr>
-			<tr><td>SumUp</td><td>{euros(r.sumup)}</td></tr>
-			<tr><td><strong>Total encaissé</strong></td><td><strong>{euros(r.cash + r.sumup)}</strong></td></tr>
+			<tr><td>Carte</td><td>{euros(r.card)}</td></tr>
+			{#if r.online}<tr><td>En ligne (Stripe)</td><td>{euros(r.online)}</td></tr>{/if}
+			<tr><td><strong>Total encaissé</strong></td><td><strong>{euros(r.cash + r.card + r.online)}</strong></td></tr>
 			{#if r.offered.cents}<tr><td>Offert (à facturer à {data.event.offered_by ?? 'l’hôte'})</td><td>{euros(r.offered.cents)}</td></tr>{/if}
 			<tr><td>Commandes payées</td><td>{r.orders}</td></tr>
 			<tr><td>Pièces</td><td>{r.magnets}</td></tr>

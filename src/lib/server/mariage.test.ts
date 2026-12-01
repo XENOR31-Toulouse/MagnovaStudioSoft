@@ -88,7 +88,7 @@ describe('pièces offertes', () => {
 		const r = eventReport(eventId);
 		expect(r.offered.pieces).toBe(4);
 		expect(r.offered.guests).toBe(2);
-		expect(r.cash + r.sumup + r.offered.cents).toBe(r.revenue);
+		expect(r.cash + r.card + r.online + r.offered.cents).toBe(r.revenue);
 	});
 
 	it('imprime le texte sur la planche et fait le récapitulatif PDF', async () => {

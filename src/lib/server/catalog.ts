@@ -58,7 +58,7 @@ export const getEventByCode = (code: string) => get<EventRow>('SELECT * FROM eve
 export function createEvent(name: string, date: string) {
 	return tx(() => {
 		const { id } = run(
-			'INSERT INTO events (name, date, code, created_at) VALUES (?, ?, ?, ?)',
+			"INSERT INTO events (name, date, code, payment_methods, created_at) VALUES (?, ?, ?, 'cash,card', ?)",
 			name,
 			date,
 			newCode(),
