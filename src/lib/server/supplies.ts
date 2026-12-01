@@ -233,9 +233,12 @@ export function supplyStatus(now = Date.now()) {
 /** Les fournitures à surveiller (barre de l'espace pro). */
 export const supplyAlerts = (now = Date.now()) => supplyStatus(now).filter((s) => s.low);
 
+/** Événements de référence : les 3 derniers du même nom (« Marché de Noël 2025 », « … 2024 »), sinon les 3 derniers. */
+const REFS = 3;
+
 /**
- * À emporter pour un événement : ce qu'a consommé l'événement passé le plus proche
- * (même nom d'abord, sinon le dernier), plus 10 % de marge.
+ * À emporter pour un événement : la consommation moyenne des événements de référence, plus 10 % de marge,
+ * et jamais moins que les précommandes déjà reçues (plus la même marge).
  */
 export function packingList(eventId: number) {
 	const ev = get<{ name: string; date: string }>('SELECT name, date FROM events WHERE id = ?', eventId);
@@ -246,20 +249,43 @@ export function packingList(eventId: number) {
 		eventId
 	);
 	const stem = (n: string) => n.toLowerCase().replace(/\d{4}/g, '').trim();
-	const ref = past.find((p) => stem(p.name) === stem(ev.name)) ?? past[0];
-	if (!ref) return null;
-	const rows = all<{ id: number; name: string; stock: number | null; n: number }>(
-		`SELECT s.id, s.name, s.stock, -SUM(m.delta) AS n FROM supply_moves m JOIN supplies s ON s.id = m.supply_id
-		 WHERE m.event_id = ? AND m.delta < 0 GROUP BY s.id ORDER BY s.name`,
-		ref.id
+	const same = past.filter((p) => stem(p.name) === stem(ev.name));
+	const refs = (same.length ? same : past).slice(0, REFS);
+	const used = refs.length
+		? all<{ id: number; n: number }>(
+				`SELECT supply_id AS id, -SUM(delta) AS n FROM supply_moves
+				 WHERE event_id IN (${refs.map(() => '?').join(',')}) GROUP BY supply_id`,
+				...refs.map((r) => r.id)
+			)
+		: [];
+	// Précommandes de cet événement : des pièces sûres.
+	const pre = all<{ id: number; n: number }>(
+		`SELECT ps.supply_id AS id, SUM(oi.copies) AS n FROM order_items oi
+		 JOIN orders o ON o.id = oi.order_id AND o.event_id = ? AND o.preorder = 1 AND o.status != 'cancelled'
+		 JOIN product_supplies ps ON ps.product_id = oi.product_id
+		 JOIN supplies s ON s.id = ps.supply_id AND s.per = 'piece' GROUP BY ps.supply_id`,
+		eventId
 	);
-	return {
-		from: ref,
-		items: rows.map((r) => {
-			const need = Math.ceil(r.n * 1.1);
-			return { id: r.id, name: r.name, used: r.n, need, stock: r.stock, missing: r.stock === null ? null : Math.max(0, need - r.stock) };
-		})
-	};
+	const supplies = all<{ id: number; name: string; stock: number | null }>('SELECT id, name, stock FROM supplies ORDER BY name');
+	const items = supplies.flatMap((s) => {
+		const avg = (used.find((u) => u.id === s.id)?.n ?? 0) / Math.max(1, refs.length);
+		const preorders = pre.find((p) => p.id === s.id)?.n ?? 0;
+		if (avg <= 0 && preorders <= 0) return [];
+		const need = Math.ceil(Math.max(avg, preorders) * 1.1);
+		return [
+			{
+				id: s.id,
+				name: s.name,
+				used: Math.round(avg * 10) / 10,
+				preorders,
+				need,
+				stock: s.stock,
+				missing: s.stock === null ? null : Math.max(0, need - s.stock)
+			}
+		];
+	});
+	if (!items.length) return null;
+	return { from: refs, items };
 }
 
 /**

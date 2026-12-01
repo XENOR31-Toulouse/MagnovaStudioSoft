@@ -117,7 +117,7 @@ describe('fournitures', () => {
 		const next = createEvent('Marché de Noël 2027', '2027-12-05');
 		createEvent('Brocante', '2027-06-01');
 		const list = supplies.packingList(next)!;
-		expect(list.from.id).toBe(eventId);
+		expect(list.from.map((e) => e.id)).toEqual([eventId]);
 		const piece = list.items.find((i) => i.name.includes('·'))!;
 		expect(piece.used).toBe(6);
 		expect(piece.need).toBe(7); // 6 × 1,1 arrondi au-dessus
@@ -179,10 +179,31 @@ describe('fournitures', () => {
 		expect(film).toMatchObject({ packs: 1, quantity: 100, cents: 990, forEvent: false });
 		expect(supplies.supplyStatus().find((s) => s.id === id)!.reorder).toBe(true);
 		// Le prochain événement en demande 260 : 3 lots pour passer de 30 à 330.
-		const pack = { from: { id: 0, name: '', date: '' }, items: [{ id, name: 'Film 50 mm', used: 237, need: 260, stock: 30, missing: 230 }] };
+		const pack = { from: [], items: [{ id, name: 'Film 50 mm', used: 237, preorders: 0, need: 260, stock: 30, missing: 230 }] };
 		expect(supplies.shoppingList(pack).groups.flatMap((g) => g.items).find((i) => i.id === id)).toMatchObject({ packs: 3, forEvent: true });
 		supplies.restock(id, 100);
 		expect(supplies.shoppingList(null).groups.flatMap((g) => g.items).some((i) => i.id === id)).toBe(false);
 		run('DELETE FROM supplies WHERE id = ?', id);
+	});
+
+	it('fait la moyenne des derniers événements du même nom et compte les précommandes', async () => {
+		const piece = get<{ id: number }>('SELECT supply_id AS id FROM product_supplies WHERE product_id = ?', productId)!.id;
+		const old = createEvent('Marché de Noël 2025', '2025-12-07');
+		run('INSERT INTO supply_moves (supply_id, delta, at, event_id) VALUES (?, -20, 0, ?)', piece, old);
+		const next = createEvent('Marché de Noël 2028', '2028-12-03');
+		let list = supplies.packingList(next)!;
+		expect(list.from.map((e) => e.name)).toEqual(['Marché de Noël 2026', 'Marché de Noël 2025']);
+		const before = list.items.find((i) => i.id === piece)!;
+		expect(before.used).toBe(13); // (6 + 20) / 2
+		expect(before.need).toBe(15); // 13 × 1,1 arrondi au-dessus
+		// 40 pièces précommandées : la liste en prévoit au moins autant, plus la marge.
+		run("UPDATE events SET status = 'draft', preorder = 1 WHERE id = ?", next);
+		const id = randomUUID();
+		const file = orders.uploadPath(next, productId, id);
+		mkdirSync(path.dirname(file), { recursive: true });
+		await sharp({ create: { width: 600, height: 600, channels: 3, background: '#6040a0' } }).jpeg().toFile(file);
+		orders.createOrder(getEvent(next)!, { firstName: 'Zoé', items: [{ upload: id, productId, copies: 40 }] });
+		list = supplies.packingList(next)!;
+		expect(list.items.find((i) => i.id === piece)).toMatchObject({ preorders: 40, need: 44 });
 	});
 });
