@@ -6,7 +6,18 @@ import { all, get, run, tx } from './db';
 import { getSetting, getSettings } from './settings';
 
 export type SupplyPer = 'piece' | 'sheet';
-export type Supply = { id: number; name: string; per: SupplyPer; stock: number | null; pack_cents: number | null; pack_size: number };
+export type Supply = {
+	id: number;
+	name: string;
+	per: SupplyPer;
+	stock: number | null;
+	pack_cents: number | null;
+	pack_size: number;
+	supplier: string | null;
+	url: string | null;
+	reorder_at: number | null;
+};
+const SUPPLY_COLS = 'id, name, per, stock, pack_cents, pack_size, supplier, url, reorder_at';
 
 /** Prix d'une unité (une pièce, une feuille), en centimes non arrondis ; null si le prix n'est pas saisi. */
 export const unitCents = (s: Pick<Supply, 'pack_cents' | 'pack_size'>) => (s.pack_cents === null ? null : s.pack_cents / Math.max(1, s.pack_size));
@@ -18,7 +29,7 @@ export const unitCents = (s: Pick<Supply, 'pack_cents' | 'pack_size'>) => (s.pac
  */
 export function supplyCosts() {
 	const settings = getSettings();
-	const supplies = all<Supply>('SELECT id, name, per, stock, pack_cents, pack_size FROM supplies');
+	const supplies = all<Supply>(`SELECT ${SUPPLY_COLS} FROM supplies`);
 	const links = all<{ product_id: number; supply_id: number }>('SELECT product_id, supply_id FROM product_supplies');
 	const products = all<{ id: number; width_mm: number; height_mm: number; bleed_mm: number }>('SELECT id, width_mm, height_mm, bleed_mm FROM products');
 	const linked = (s: Supply) => links.filter((l) => l.supply_id === s.id).map((l) => l.product_id);
@@ -182,7 +193,7 @@ export function shortage(items: { productId: number; copies: number }[], now = D
 
 /** État de chaque fourniture : stock, rythme récent, temps qu'elle tient encore, alerte. */
 export function supplyStatus(now = Date.now()) {
-	const supplies = all<Supply>('SELECT id, name, per, stock, pack_cents, pack_size FROM supplies ORDER BY per DESC, name');
+	const supplies = all<Supply>(`SELECT ${SUPPLY_COLS} FROM supplies ORDER BY per DESC, name`);
 	const links = all<{ supply_id: number; product_id: number; name: string; active: number }>(
 		'SELECT ps.supply_id, p.id AS product_id, p.name, p.active FROM product_supplies ps JOIN products p ON p.id = ps.product_id ORDER BY p.id'
 	);
@@ -202,6 +213,8 @@ export function supplyStatus(now = Date.now()) {
 		const hoursLeft = available !== null && perHour > 0 ? available / perHour : null;
 		const out = available === 0;
 		const low = out || (hoursLeft !== null && hoursLeft * 60 < alert);
+		// Sous le seuil de réassort : à racheter, sans être urgent pour autant.
+		const reorder = available !== null && s.reorder_at !== null && available < s.reorder_at;
 		return {
 			...s,
 			products: links.filter((l) => l.supply_id === s.id).map((l) => ({ id: l.product_id, name: l.name, active: !!l.active })),
@@ -211,7 +224,8 @@ export function supplyStatus(now = Date.now()) {
 			perHour: Math.round(perHour * 10) / 10,
 			hoursLeft,
 			out,
-			low
+			low,
+			reorder
 		};
 	});
 }
@@ -245,6 +259,40 @@ export function packingList(eventId: number) {
 			const need = Math.ceil(r.n * 1.1);
 			return { id: r.id, name: r.name, used: r.n, need, stock: r.stock, missing: r.stock === null ? null : Math.max(0, need - r.stock) };
 		})
+	};
+}
+
+/**
+ * À racheter : de quoi repasser au-dessus du seuil de réassort, et couvrir la liste à emporter
+ * du prochain événement. Arrondi au lot entier, groupé par fournisseur. Stocks pas comptés : ignorés.
+ */
+export function shoppingList(pack: ReturnType<typeof packingList> = null, now = Date.now()) {
+	const items = supplyStatus(now).flatMap((s) => {
+		if (s.available === null) return [];
+		const need = pack?.items.find((i) => i.id === s.id)?.need ?? 0;
+		const target = Math.max(need, s.reorder_at ?? 0);
+		if (s.available >= target) return [];
+		const size = Math.max(1, s.pack_size);
+		const packs = Math.max(1, Math.ceil((target - s.available) / size));
+		return [
+			{
+				id: s.id,
+				name: s.name,
+				supplier: s.supplier?.trim() || null,
+				url: s.url,
+				packs,
+				packSize: size,
+				quantity: packs * size,
+				cents: s.pack_cents === null ? null : packs * s.pack_cents,
+				forEvent: need > (s.reorder_at ?? 0)
+			}
+		];
+	});
+	const suppliers = [...new Set(items.map((i) => i.supplier))].sort((a, b) => (a === null ? 1 : b === null ? -1 : a.localeCompare(b, 'fr')));
+	return {
+		groups: suppliers.map((supplier) => ({ supplier, items: items.filter((i) => i.supplier === supplier) })),
+		total: items.reduce((t, i) => t + (i.cents ?? 0), 0),
+		unpriced: items.some((i) => i.cents === null)
 	};
 }
 

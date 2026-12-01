@@ -202,7 +202,11 @@ const EXTRA_COLUMNS: [table: string, column: string, type: string][] = [
 	['orders', 'mail_ready', 'INTEGER'],
 	// Fournitures : prix d'achat d'un lot (ex. 12,90 € les 100), pour le coût matière des formats.
 	['supplies', 'pack_cents', 'INTEGER'],
-	['supplies', 'pack_size', 'INTEGER NOT NULL DEFAULT 1']
+	['supplies', 'pack_size', 'INTEGER NOT NULL DEFAULT 1'],
+	// Réassort : où l'acheter, et en dessous de combien en racheter.
+	['supplies', 'supplier', 'TEXT'],
+	['supplies', 'url', 'TEXT'],
+	['supplies', 'reorder_at', 'INTEGER']
 ];
 
 function addColumns(d: DatabaseSync) {

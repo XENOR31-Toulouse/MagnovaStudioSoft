@@ -2,7 +2,7 @@ import { fail } from '@sveltejs/kit';
 import { all, get, run, tx } from '#lib/server/db.ts';
 import { parseEuros } from '#lib/server/files.ts';
 import { setSetting } from '#lib/server/settings.ts';
-import { alertMinutes, createDefaultSupplies, packingList, restock, setStock, supplyStatus } from '#lib/server/supplies.ts';
+import { alertMinutes, createDefaultSupplies, packingList, restock, setStock, shoppingList, supplyStatus } from '#lib/server/supplies.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ depends }) => {
@@ -12,11 +12,13 @@ export const load: PageServerLoad = ({ depends }) => {
 		`SELECT id, name, date FROM events WHERE status != 'closed'
 		 ORDER BY status = 'open' DESC, date >= date('now') DESC, ABS(julianday(date) - julianday('now')) LIMIT 1`
 	);
+	const list = next ? packingList(next.id) : null;
 	return {
 		supplies: supplyStatus(),
 		products: all<{ id: number; name: string; active: number }>('SELECT id, name, active FROM products ORDER BY active DESC, id'),
 		alertMin: alertMinutes(),
-		next: next ? { ...next, list: packingList(next.id) } : null
+		next: next ? { ...next, list } : null,
+		shopping: shoppingList(list)
 	};
 };
 
@@ -31,7 +33,13 @@ function readSupply(f: FormData) {
 	if (priceRaw && packCents === null) return 'Prix d’achat invalide.';
 	const packSize = Number(f.get('pack_size') || 1);
 	if (!(Number.isInteger(packSize) && packSize >= 1 && packSize <= 100_000)) return 'Taille du lot invalide.';
-	return { name, per, products, packCents, packSize };
+	const supplier = String(f.get('supplier') ?? '').trim().slice(0, 60) || null;
+	const url = String(f.get('url') ?? '').trim().slice(0, 500) || null;
+	if (url && !/^https?:\/\/\S+$/.test(url)) return 'Le lien doit commencer par https://';
+	const reorderRaw = String(f.get('reorder_at') ?? '').trim();
+	const reorderAt = reorderRaw === '' ? null : Number(reorderRaw);
+	if (reorderAt !== null && !(Number.isInteger(reorderAt) && reorderAt >= 0 && reorderAt <= 1_000_000)) return 'Seuil de réassort invalide.';
+	return { name, per, products, packCents, packSize, supplier, url, reorderAt };
 }
 
 const link = (id: number, products: number[]) => {
@@ -52,7 +60,17 @@ export const actions: Actions = {
 		const stock = int(f.get('stock'));
 		if (stock !== null && !(Number.isInteger(stock) && stock >= 0)) return fail(400, { error: 'Stock invalide.' });
 		tx(() => {
-			const { id } = run('INSERT INTO supplies (name, per, stock, pack_cents, pack_size) VALUES (?, ?, ?, ?, ?)', s.name, s.per, stock, s.packCents, s.packSize);
+			const { id } = run(
+				'INSERT INTO supplies (name, per, stock, pack_cents, pack_size, supplier, url, reorder_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+				s.name,
+				s.per,
+				stock,
+				s.packCents,
+				s.packSize,
+				s.supplier,
+				s.url,
+				s.reorderAt
+			);
 			link(id, s.products);
 		});
 	},
@@ -64,7 +82,17 @@ export const actions: Actions = {
 		const stock = int(f.get('stock'));
 		try {
 			tx(() => {
-				run('UPDATE supplies SET name = ?, per = ?, pack_cents = ?, pack_size = ? WHERE id = ?', s.name, s.per, s.packCents, s.packSize, id);
+				run(
+					'UPDATE supplies SET name = ?, per = ?, pack_cents = ?, pack_size = ?, supplier = ?, url = ?, reorder_at = ? WHERE id = ?',
+					s.name,
+					s.per,
+					s.packCents,
+					s.packSize,
+					s.supplier,
+					s.url,
+					s.reorderAt,
+					id
+				);
 				setStock(id, stock);
 				link(id, s.products);
 			});
@@ -75,7 +103,10 @@ export const actions: Actions = {
 	restock: async ({ request }) => {
 		const f = await request.formData();
 		try {
-			restock(Number(f.get('id')), Number(f.get('quantity')));
+			const id = Number(f.get('id'));
+			// « 2 lots » de 100 : 200 pièces.
+			const size = f.get('unit') === 'pack' ? (get<{ pack_size: number }>('SELECT pack_size FROM supplies WHERE id = ?', id)?.pack_size ?? 1) : 1;
+			restock(id, Number(f.get('quantity')) * size);
 		} catch (e) {
 			return fail(400, { error: (e as Error).message });
 		}
