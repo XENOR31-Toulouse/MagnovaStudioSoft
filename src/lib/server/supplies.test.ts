@@ -63,6 +63,19 @@ describe('fournitures', () => {
 		expect(stock('Papier photo A4')).toBe(4);
 	});
 
+	it('une réimpression ne reprend que le papier', () => {
+		const piece = get<{ id: number; name: string }>(
+			'SELECT s.id, s.name FROM supplies s JOIN product_supplies ps ON ps.supply_id = s.id WHERE ps.product_id = ?',
+			productId
+		)!;
+		const sheet = get<{ id: number }>("SELECT id FROM sheets WHERE status = 'printed' ORDER BY id DESC LIMIT 1")!;
+		orders.reprintSheet(sheet.id);
+		orders.markSheetPrintedByHand(sheet.id);
+		expect(stock(piece.name)).toBe(7);
+		expect(stock('Papier photo A4')).toBe(3);
+		supplies.restock(get<{ id: number }>("SELECT id FROM supplies WHERE per = 'sheet'")!.id, 1);
+	});
+
 	it('alerte quand il reste moins d’une heure au rythme récent, et masque le format à 0', async () => {
 		const piece = get<{ id: number; name: string }>(
 			'SELECT s.id, s.name FROM supplies s JOIN product_supplies ps ON ps.supply_id = s.id WHERE ps.product_id = ?',
