@@ -9,6 +9,9 @@ services:
       # Paiement en ligne (facultatif) : vides = désactivé.
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      # Emails au client (facultatif) : vides = aucun email.
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
       # Heures des tickets, du bilan et de l'export en heure de Paris.
       TZ: Europe/Paris
       PUBLIC_URL: https://${DOMAIN:?DOMAIN manquant dans .env}

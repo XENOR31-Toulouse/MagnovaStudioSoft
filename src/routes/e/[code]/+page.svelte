@@ -522,7 +522,7 @@
 					<label>Prénom du client <input bind:value={firstName} required maxlength="40" autocomplete="off" placeholder="Pour l’appeler quand c’est prêt" /></label>
 				{:else}
 					<label>Prénom <input bind:value={firstName} required maxlength="40" autocomplete="given-name" placeholder="Pour t’appeler au stand" /></label>
-					<label>Email <span class="muted">(facultatif)</span><input type="email" bind:value={email} maxlength="120" autocomplete="email" /></label>
+					<label>Email <span class="muted">(facultatif{event.mail ? ', pour recevoir ton ticket et savoir quand c’est prêt' : ''})</span><input type="email" bind:value={email} maxlength="120" autocomplete="email" /></label>
 				{/if}
 				<p class="muted small" hidden={!!stand}>
 					{giftCents && !due ? `Rien à payer : c’est offert par ${event.offeredBy}.` : `${payText}, une fois ta commande validée.`} Tes photos servent uniquement à l’impression et sont supprimées

@@ -7,7 +7,7 @@
 	<ul>
 		<li>Tes photos recadrées, uniquement pour imprimer ta commande.</li>
 		<li>Ton prénom, pour retrouver ta commande au stand.</li>
-		<li>Ton email si tu le donnes (facultatif).</li>
+		<li>Ton email si tu le donnes (facultatif) : seulement pour t’envoyer ton ticket et te prévenir quand ta commande est prête.</li>
 	</ul>
 	<h2>Pendant combien de temps</h2>
 	<p>

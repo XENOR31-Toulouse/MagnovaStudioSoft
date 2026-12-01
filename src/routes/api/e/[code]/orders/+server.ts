@@ -1,5 +1,6 @@
 import { error, json } from '@sveltejs/kit';
 import { getEventByCode } from '#lib/server/catalog.ts';
+import { sendOrderMail } from '#lib/server/mail.ts';
 import { createOrder, OrderError, payOrder, type NewOrder } from '#lib/server/orders.ts';
 import { hasSession, rateLimit } from '#lib/server/security.ts';
 import type { PaymentMethod } from '#lib/types.ts';
@@ -41,6 +42,8 @@ export const POST: RequestHandler = async ({ params, request, getClientAddress, 
 			await payOrder(o.id, gift ? null : pay).catch((e) => {
 				if (!(e instanceof OrderError)) throw e;
 			});
+		// Ticket par email, sans faire attendre le client.
+		sendOrderMail(o.id, event).catch((e) => console.error('[magnova] email de commande', e));
 		return json({ token: o.token, number: o.number, ...(body.source ? { eventId: event.id } : {}) });
 	} catch (e) {
 		if (e instanceof OrderError) error(400, e.message);
