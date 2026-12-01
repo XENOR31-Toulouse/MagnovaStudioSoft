@@ -158,11 +158,19 @@
 		<section class="card stack">
 			<span class="eyebrow">À emporter · {data.next.name}</span>
 			{#if data.next.list}
-				<p class="muted" style="margin: 0">D’après {data.next.list.from.name} ({new Date(data.next.list.from.date).toLocaleDateString('fr-FR', { dateStyle: 'medium' })}), plus 10 % de marge :</p>
+				<p class="muted" style="margin: 0">
+					{#if data.next.list.from.length}
+						D’après {data.next.list.from.length > 1 ? 'la moyenne de ' : ''}{data.next.list.from
+							.map((e) => `${e.name} (${new Date(e.date).toLocaleDateString('fr-FR', { dateStyle: 'medium' })})`)
+							.join(', ')}{data.next.list.items.some((i) => i.preorders) ? ' et les précommandes' : ''}, plus 10 % de marge :
+					{:else}
+						D’après les précommandes reçues, plus 10 % de marge :
+					{/if}
+				</p>
 				<ul class="pack">
 					{#each data.next.list.items as i (i.id)}
 						<li>
-							<span>{i.name}</span>
+							<span>{i.name}{#if i.preorders}<small> · dont {i.preorders} précommandée{i.preorders > 1 ? 's' : ''}</small>{/if}</span>
 							<strong>{i.need}</strong>
 							{#if i.missing}<em class="bad">il en manque {i.missing}</em>{:else if i.missing === 0}<em class="good">en stock</em>{/if}
 						</li>
@@ -170,7 +178,7 @@
 				</ul>
 				<button type="button" onclick={() => window.print()}>Imprimer la liste</button>
 			{:else}
-				<p class="muted" style="margin: 0">La liste se calcule à partir d’un événement passé : elle apparaîtra après le premier.</p>
+				<p class="muted" style="margin: 0">La liste se calcule à partir des événements passés et des précommandes : elle apparaîtra après le premier.</p>
 			{/if}
 		</section>
 	{/if}
