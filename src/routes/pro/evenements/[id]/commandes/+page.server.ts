@@ -1,11 +1,12 @@
 import { fail } from '@sveltejs/kit';
 import { A4 } from '#lib/layout.ts';
 import { layoutSlots, sheetFill, sheetSlots, sheetSummary } from '#lib/server/sheets.ts';
-import { all } from '#lib/server/db.ts';
+import { all, get } from '#lib/server/db.ts';
 import { cancelOrder, deliverOrder, markSheetPrintedByHand, OrderError, payOrder, sendSheet } from '#lib/server/orders.ts';
 import { signedMediaUrl } from '#lib/server/security.ts';
 import { getSettings } from '#lib/server/settings.ts';
 import { liveStats } from '#lib/server/stats.ts';
+import { refund } from '#lib/server/stripe.ts';
 import { unitsSummary, type Kind, type Order, type PaymentMethod, type Shape } from '#lib/types.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -97,11 +98,21 @@ export const actions: Actions = {
 	pay: ({ request }) =>
 		act(request, (id, f) => {
 			const method = String(f.get('method')) as PaymentMethod;
-			if (method !== 'cash' && method !== 'sumup') throw new OrderError('Moyen de paiement invalide.');
+			if (method !== 'cash' && method !== 'card') throw new OrderError('Moyen de paiement invalide.');
 			return payOrder(id, method);
 		}),
 	deliver: ({ request }) => act(request, (id) => deliverOrder(id)),
 	sheetPrinted: ({ request }) => act(request, (_order, f) => markSheetPrintedByHand(Number(f.get('sheet')))),
 	sendSheet: ({ request }) => act(request, (_order, f) => sendSheet(Number(f.get('sheet')))),
-	cancel: ({ request }) => act(request, (id) => cancelOrder(id))
+	cancel: ({ request }) =>
+		act(request, async (id) => {
+			const o = get<Pick<Order, 'status' | 'stripe_payment'>>('SELECT status, stripe_payment FROM orders WHERE id = ?', id);
+			cancelOrder(id);
+			// Payée en ligne : on rembourse le client sur sa carte.
+			if (o?.stripe_payment && o.status !== 'cancelled')
+				await refund(o.stripe_payment).catch((e) => {
+					console.error('[magnova] remboursement Stripe', e);
+					throw new OrderError('Commande annulée, mais le remboursement a échoué : rembourse-la depuis le tableau de bord Stripe.');
+				});
+		})
 };

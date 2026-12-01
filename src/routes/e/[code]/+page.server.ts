@@ -3,6 +3,7 @@ import { targetPixels } from '#lib/layout.ts';
 import { eventOffer, getEventByCode } from '#lib/server/catalog.ts';
 import { waitEstimate } from '#lib/server/progress.ts';
 import { hasSession } from '#lib/server/security.ts';
+import { stripeEnabled } from '#lib/server/stripe.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ params, url, cookies }) => {
@@ -16,6 +17,7 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 			welcome: event.welcome,
 			status: event.status,
 			payment: event.payment_methods.split(','),
+			payOnline: stripeEnabled() && event.status === 'open' && event.payment_methods.split(',').includes('stripe'),
 			offeredBy: event.offered_by,
 			offeredPerGuest: event.offered_per_guest,
 			offeredExtra: !!event.offered_extra,

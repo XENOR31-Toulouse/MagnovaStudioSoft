@@ -11,10 +11,11 @@ const PAID = "status IN ('paid', 'printing', 'printed', 'delivered')";
 
 /** Indicateurs du stand, rafraîchis en direct. */
 export function liveStats(eventId: number, now = Date.now()) {
-	const money = get<{ total: number; cash: number; sumup: number; offered: number; orders: number; lastHour: number }>(
+	const money = get<{ total: number; cash: number; card: number; online: number; offered: number; orders: number; lastHour: number }>(
 		`SELECT COALESCE(SUM(total_cents - offered_cents), 0) AS total,
 		        COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN total_cents - offered_cents END), 0) AS cash,
-		        COALESCE(SUM(CASE WHEN payment_method = 'sumup' THEN total_cents - offered_cents END), 0) AS sumup,
+		        COALESCE(SUM(CASE WHEN payment_method = 'card' THEN total_cents - offered_cents END), 0) AS card,
+		        COALESCE(SUM(CASE WHEN payment_method = 'stripe' THEN total_cents - offered_cents END), 0) AS online,
 		        COALESCE(SUM(offered_cents), 0) AS offered,
 		        COUNT(*) AS orders,
 		        COUNT(CASE WHEN paid_at >= ? THEN 1 END) AS lastHour
@@ -107,7 +108,8 @@ export function eventReport(eventId: number) {
 	const revenue = paid.reduce((s, o) => s + o.total_cents, 0);
 	// Encaissé au stand : la part payée par le client ; la part offerte sera facturée à l'hôte.
 	const cash = paid.filter((o) => o.payment_method === 'cash').reduce((s, o) => s + o.total_cents - o.offered_cents, 0);
-	const sumup = paid.filter((o) => o.payment_method === 'sumup').reduce((s, o) => s + o.total_cents - o.offered_cents, 0);
+	const card = paid.filter((o) => o.payment_method === 'card').reduce((s, o) => s + o.total_cents - o.offered_cents, 0);
+	const online = paid.filter((o) => o.payment_method === 'stripe').reduce((s, o) => s + o.total_cents - o.offered_cents, 0);
 	const gifts = paid.filter((o) => o.offered_cents > 0);
 	const offered = {
 		cents: gifts.reduce((s, o) => s + o.offered_cents, 0),
@@ -164,7 +166,8 @@ export function eventReport(eventId: number) {
 		margin: eventMargin(eventId),
 		revenue,
 		cash,
-		sumup,
+		card,
+		online,
 		offered,
 		orders: paid.length,
 		unpaid,

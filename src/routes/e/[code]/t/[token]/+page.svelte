@@ -7,7 +7,7 @@
 	import { PAYMENT_LABEL, formatNumber } from '#lib/types.ts';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 	const o = $derived(data.order);
 	const live = $derived(!['delivered', 'cancelled'].includes(o.status));
 	const ready = $derived(o.status === 'printed');
@@ -26,8 +26,10 @@
 					? o.offered_cents >= o.total_cents && data.event.offeredBy
 						? `Offerte par ${data.event.offeredBy}`
 						: `Payée${o.payment_method ? ` · ${PAYMENT_LABEL[o.payment_method]}` : ''}`
-					: 'Paiement au stand',
-			sub: rank >= 2 ? time(o.paid_at) : 'Montre ton numéro, en espèces ou par carte'
+					: o.payOnline
+						? 'Paiement'
+						: 'Paiement au stand',
+			sub: rank >= 2 ? time(o.paid_at) : o.payOnline ? 'En ligne ci-dessus, ou au stand' : 'Montre ton numéro, en espèces ou par carte'
 		},
 		{
 			label: 'Impression',
@@ -108,11 +110,20 @@
 			{o.status === 'pending'
 				? o.preorder
 					? 'Le jour J, montre ce numéro au stand et paie : on l’imprime aussitôt. Garde cette page (ou fais une capture).'
-					: 'Montre ce numéro au stand pour payer'
+					: o.payOnline
+						? 'Paie en ligne maintenant, ou montre ce numéro au stand'
+						: 'Montre ce numéro au stand pour payer'
 				: o.status === 'cancelled'
 					? 'Passe au stand si c’est une erreur'
 					: 'Montre ce numéro au stand'}
 		</p>
+		{#if o.payOnline}
+			<form method="POST" action="?/pay" class="pay">
+				<button class="primary big">Payer en ligne · {euros(o.total_cents - o.offered_cents)}</button>
+				<span class="muted small">Carte, Apple Pay ou Google Pay, paiement sécurisé par Stripe</span>
+			</form>
+		{/if}
+		{#if form?.error}<p class="error">{form.error}</p>{/if}
 	</section>
 
 	{#if o.status !== 'cancelled'}
@@ -173,6 +184,12 @@
 		border: 1px solid var(--line);
 		border-radius: 24px;
 		padding: 22px 16px 18px;
+	}
+	.pay {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		margin-top: 14px;
 	}
 	.ticket .eyebrow {
 		margin: 0;

@@ -5,7 +5,7 @@
 	import Magnet, { HEART_MASK } from '#lib/client/Magnet.svelte';
 	import { beep, chime, enableSound, haptic, liveEvent } from '#lib/client/live.ts';
 	import { euros } from '#lib/pricing.ts';
-	import { ORDER_STATUS_LABEL, PAYMENT_LABEL, formatNumber } from '#lib/types.ts';
+	import { ORDER_STATUS_LABEL, PAYMENT_LABEL, formatNumber, type PaymentMethod } from '#lib/types.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -17,7 +17,8 @@
 	let showDone = $state(false);
 	let now = $state(Date.now());
 
-	const methods = $derived(data.event.payment_methods.split(',') as ('cash' | 'sumup')[]);
+	// Encaissement au stand ; le paiement en ligne passe tout seul.
+	const methods = $derived((data.event.payment_methods.split(',') as PaymentMethod[]).filter((m) => m !== 'stripe'));
 	const LATE_MIN = { pending: 10, paid: 15, printing: 15, printed: 15 } as Record<string, number>;
 
 	// Recherche par numéro (« 42 », « 042 ») ou par prénom.
@@ -75,8 +76,8 @@
 		if (others > 1 && !confirm(`La planche n° ${sheetId} contient ${others} commandes : elles passeront toutes « à remettre ». Continuer ?`))
 			e.preventDefault();
 	}
-	function confirmCancel(e: MouseEvent, n: number) {
-		if (!confirm(`Annuler la commande n° ${formatNumber(n)} ?`)) e.preventDefault();
+	function confirmCancel(e: MouseEvent, n: number, online: boolean) {
+		if (!confirm(`Annuler la commande n° ${formatNumber(n)} ?${online ? ' Le client sera remboursé sur sa carte.' : ''}`)) e.preventDefault();
 	}
 	const minutes = (m: number) => (m < 1 ? 'à l’instant' : `${m} min`);
 	// Retour d'une commande saisie au stand : on la montre.
@@ -108,7 +109,7 @@
 {/if}
 
 <section class="kpis" aria-label="Indicateurs">
-	<div><span class="eyebrow">Encaissé</span><strong>{euros(data.stats.total)}</strong><small>Espèces {euros(data.stats.cash)} · SumUp {euros(data.stats.sumup)}</small></div>
+	<div><span class="eyebrow">Encaissé</span><strong>{euros(data.stats.total)}</strong><small>Espèces {euros(data.stats.cash)} · Carte {euros(data.stats.card)}{#if data.stats.online} · En ligne {euros(data.stats.online)}{/if}</small></div>
 	<div><span class="eyebrow">Commandes payées</span><strong>{data.stats.orders}</strong><small class:good={data.stats.lastHour > 0}>{data.stats.lastHour ? `+ ${data.stats.lastHour} la dernière heure` : 'aucune la dernière heure'}</small></div>
 	<div><span class="eyebrow">Pièces</span><strong>{data.stats.magnets}</strong><small>{data.stats.sheets} planche{data.stats.sheets > 1 ? 's' : ''} imprimée{data.stats.sheets > 1 ? 's' : ''}</small></div>
 	<div>
@@ -179,7 +180,7 @@
 		{#if o.status === 'pending' || (o.status === 'paid' && o.sheet_status === 'filling')}
 			<form method="POST" action="?/cancel" use:enhance={submitFx}>
 				<input type="hidden" name="id" value={o.id} />
-				<button class="cancel" onclick={(e) => confirmCancel(e, o.number)}>Annuler la commande</button>
+				<button class="cancel" onclick={(e) => confirmCancel(e, o.number, !!o.stripe_payment)}>Annuler la commande</button>
 			</form>
 		{/if}
 	</article>

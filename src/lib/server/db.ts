@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS events (
 	code TEXT NOT NULL UNIQUE,
 	status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'open', 'closed')),
 	welcome TEXT NOT NULL DEFAULT '',
-	payment_methods TEXT NOT NULL DEFAULT 'cash,sumup',
+	payment_methods TEXT NOT NULL DEFAULT 'cash,card',
 	print_mode TEXT NOT NULL DEFAULT 'delay' CHECK (print_mode IN ('full', 'delay', 'immediate')),
 	print_delay_min INTEGER NOT NULL DEFAULT 10,
 	created_at INTEGER NOT NULL,
@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS orders (
 	total_cents INTEGER NOT NULL,
 	status TEXT NOT NULL DEFAULT 'pending'
 		CHECK (status IN ('pending', 'paid', 'printing', 'printed', 'delivered', 'cancelled')),
-	payment_method TEXT CHECK (payment_method IN ('cash', 'sumup', 'stripe')),
+	payment_method TEXT CHECK (payment_method IN ('cash', 'card', 'stripe')),
 	created_at INTEGER NOT NULL,
 	paid_at INTEGER,
 	delivered_at INTEGER,
@@ -195,7 +195,9 @@ const EXTRA_COLUMNS: [table: string, column: string, type: string][] = [
 	// Précommande : le lien client sert avant l'ouverture ; rien ne s'imprime avant le paiement au stand.
 	['events', 'preorder', 'INTEGER NOT NULL DEFAULT 0'],
 	['events', 'opens_at', 'INTEGER'],
-	['orders', 'preorder', 'INTEGER NOT NULL DEFAULT 0']
+	['orders', 'preorder', 'INTEGER NOT NULL DEFAULT 0'],
+	// Paiement en ligne : le PaymentIntent Stripe, pour rembourser si la commande est annulée.
+	['orders', 'stripe_payment', 'TEXT']
 ];
 
 function addColumns(d: DatabaseSync) {
@@ -235,6 +237,31 @@ function migrate(d: DatabaseSync) {
 		if (!cols.some((c) => c.name === 'kind'))
 			d.exec(`ALTER TABLE products ADD COLUMN kind TEXT NOT NULL DEFAULT 'magnet' CHECK (kind IN ('magnet', 'badge', 'keychain', 'opener'))`);
 		d.exec('PRAGMA user_version = 2');
+	}
+	if (user_version < 3) {
+		// v3 : SumUp remplacé par Stripe. « sumup » (carte au stand) devient « card » ; « stripe » = payé en ligne.
+		const { sql } = d.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'orders'").get() as { sql: string };
+		if (sql.includes("'sumup'")) {
+			// Les anciennes lignes « sumup » sont copiées telles quelles puis renommées : CHECK suspendu le temps de la copie.
+			d.exec('PRAGMA foreign_keys = OFF; PRAGMA ignore_check_constraints = ON');
+			try {
+				d.exec(`BEGIN;
+					${sql.replace(/CREATE TABLE "?orders"?/, 'CREATE TABLE orders_v3').replace("'sumup'", "'card'")};
+					INSERT INTO orders_v3 SELECT * FROM orders;
+					UPDATE orders_v3 SET payment_method = 'card' WHERE payment_method = 'sumup';
+					DROP TABLE orders;
+					ALTER TABLE orders_v3 RENAME TO orders;
+					CREATE INDEX IF NOT EXISTS orders_event ON orders(event_id, status);
+					COMMIT;`);
+			} catch (e) {
+				d.exec('ROLLBACK');
+				throw e;
+			} finally {
+				d.exec('PRAGMA foreign_keys = ON; PRAGMA ignore_check_constraints = OFF');
+			}
+		}
+		d.exec("UPDATE events SET payment_methods = replace(payment_methods, 'sumup', 'card')");
+		d.exec('PRAGMA user_version = 3');
 	}
 }
 

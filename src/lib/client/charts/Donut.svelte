@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Anneau à deux parts (au plus quelques catégories), légende avec valeurs : la couleur n'est jamais seule.
+	// Anneau à deux ou trois parts (au plus quelques catégories), légende avec valeurs : la couleur n'est jamais seule.
 	type Part = { label: string; value: number; display: string };
 	type Props = { parts: Part[]; center: string; centerSub: string; size?: number };
 	let { parts, center, centerSub, size = 132 }: Props = $props();
@@ -76,6 +76,11 @@
 	i.s2 {
 		stroke: var(--series-2);
 		background: var(--series-2);
+	}
+	.arc.s3,
+	i.s3 {
+		stroke: var(--series-3);
+		background: var(--series-3);
 	}
 	.dim {
 		opacity: 0.4;
