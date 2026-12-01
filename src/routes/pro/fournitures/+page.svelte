@@ -23,6 +23,7 @@
 <p class="muted">
 	Ce qu’il faut pour monter chaque pièce. Le stock baisse tout seul quand une planche sort de l’imprimante.
 	Quand une fourniture tombe à 0, les formats qui en ont besoin ne sont plus proposés aux clients.
+	Un papier lié à certains formats ne baisse que pour leurs planches ; lié à aucun, il sert pour tous les autres.
 </p>
 {#if form?.error}<p class="error">{form.error}</p>{/if}
 
@@ -50,7 +51,7 @@
 				<div class="main">
 					<strong>{s.name}</strong>
 					<small>
-						{#if s.per === 'sheet'}une par planche imprimée{:else if s.products.length}{s.products.map((p) => p.name).join(', ')}{:else}<span class="error">liée à aucun format</span>{/if}
+						{#if s.per === 'sheet'}une par planche · {s.products.length ? s.products.map((p) => p.name).join(', ') : 'formats sans papier attitré'}{:else if s.products.length}{s.products.map((p) => p.name).join(', ')}{:else}<span class="error">liée à aucun format</span>{/if}
 					</small>
 				</div>
 				<div class="stock">
@@ -79,14 +80,12 @@
 							</label>
 							<label style="flex: 1; min-width: 140px">Stock compté <input name="stock" type="number" min="0" value={s.stock ?? ''} placeholder="à compter" /></label>
 						</div>
-						{#if s.per === 'piece'}
-							<fieldset>
-								<legend>Sert pour</legend>
-								{#each data.products as p (p.id)}
-									<label class="check" class:off={!p.active}><input type="checkbox" name="products" value={p.id} checked={s.products.some((x) => x.id === p.id)} />{p.name}</label>
-								{/each}
-							</fieldset>
-						{/if}
+						<fieldset>
+							<legend>Sert pour <small>(papier : rien de coché = les formats sans papier attitré)</small></legend>
+							{#each data.products as p (p.id)}
+								<label class="check" class:off={!p.active}><input type="checkbox" name="products" value={p.id} checked={s.products.some((x) => x.id === p.id)} />{p.name}</label>
+							{/each}
+						</fieldset>
 						<div class="row">
 							<button class="primary">Enregistrer</button>
 							<button formaction="?/delete" class="danger" onclick={(e) => !confirm(`Supprimer « ${s.name} » ?`) && e.preventDefault()}>Supprimer</button>
@@ -150,7 +149,7 @@
 			<label style="flex: 1; min-width: 140px">Stock <input name="stock" type="number" min="0" placeholder="à compter" /></label>
 		</div>
 		<fieldset>
-			<legend>Sert pour (une par pièce)</legend>
+			<legend>Sert pour <small>(papier : rien de coché = les formats sans papier attitré)</small></legend>
 			{#each data.products as p (p.id)}
 				<label class="check" class:off={!p.active}><input type="checkbox" name="products" value={p.id} />{p.name}</label>
 			{/each}

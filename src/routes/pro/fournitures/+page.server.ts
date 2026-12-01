@@ -25,7 +25,7 @@ function readSupply(f: FormData) {
 	const products = f.getAll('products').map(Number).filter(Number.isInteger);
 	if (!name) return 'Nom obligatoire.';
 	if (per !== 'piece' && per !== 'sheet') return 'Consommation invalide.';
-	return { name, per, products: per === 'piece' ? products : [] };
+	return { name, per, products };
 }
 
 const link = (id: number, products: number[]) => {

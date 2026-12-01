@@ -33,7 +33,17 @@ export function consumeSheet(sheetId: number, eventId: number, now = Date.now(),
 		 WHERE ss.sheet_id = ? GROUP BY ps.supply_id`,
 		sheetId
 	);
-	const perSheet = all<{ supply_id: number }>("SELECT id AS supply_id FROM supplies WHERE per = 'sheet'").map((s) => ({ ...s, n: 1 }));
+	// Papier : celui lié au format de la planche ; sinon celui qui n'est lié à aucun format (le papier « par défaut »).
+	const perSheet = all<{ supply_id: number }>(
+		`SELECT s.id AS supply_id FROM supplies s
+		 WHERE s.per = 'sheet' AND (
+		   EXISTS (SELECT 1 FROM product_supplies ps JOIN sheets sh ON sh.product_id = ps.product_id WHERE ps.supply_id = s.id AND sh.id = ?)
+		   OR (NOT EXISTS (SELECT 1 FROM product_supplies ps WHERE ps.supply_id = s.id)
+		       AND NOT EXISTS (SELECT 1 FROM product_supplies ps JOIN supplies o ON o.id = ps.supply_id AND o.per = 'sheet'
+		                       JOIN sheets sh ON sh.product_id = ps.product_id WHERE sh.id = ?)))`,
+		sheetId,
+		sheetId
+	).map((s) => ({ ...s, n: 1 }));
 	for (const { supply_id, n } of [...perPiece, ...perSheet]) move(supply_id, -n, now, eventId, sheetId);
 }
 
