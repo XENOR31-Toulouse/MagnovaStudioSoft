@@ -209,7 +209,8 @@ const EXTRA_COLUMNS: [table: string, column: string, type: string][] = [
 	['supplies', 'reorder_at', 'INTEGER'],
 	// Casse : la pièce ratée a-t-elle gâché son dos ? (NULL = pièce d'avant : comptée comme gâchée.)
 	['sheet_slots', 'wasted', 'INTEGER'],
-	// Mouvement de stock : NULL = impression ou réassort, 'return' = dos rendu (pièce ratée avant montage).
+	// Mouvement de stock : NULL = impression (ou réassort ancien), 'restock' = réassort, 'count' = inventaire,
+	// 'return' = dos rendu (pièce ratée avant montage).
 	['supply_moves', 'reason', 'TEXT']
 ];
 

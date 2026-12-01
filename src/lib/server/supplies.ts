@@ -141,14 +141,52 @@ export function restock(supplyId: number, quantity: number, now = Date.now()) {
 	if (!Number.isInteger(quantity) || quantity === 0 || Math.abs(quantity) > 100_000) throw new Error('Quantité invalide.');
 	tx(() => {
 		run('UPDATE supplies SET stock = COALESCE(stock, 0) WHERE id = ?', supplyId);
-		move(supplyId, quantity, now, null, null);
+		move(supplyId, quantity, now, null, null, 'restock');
 	});
 }
 
-/** Stock compté à la main (inventaire). */
-export function setStock(supplyId: number, stock: number | null) {
+/** Stock compté à la main (inventaire) : l'écart avec le stock d'avant reste dans l'historique. */
+export function setStock(supplyId: number, stock: number | null, now = Date.now()) {
 	if (stock !== null && !(Number.isInteger(stock) && stock >= 0 && stock <= 1_000_000)) throw new Error('Stock invalide.');
+	const before = get<{ stock: number | null }>('SELECT stock FROM supplies WHERE id = ?', supplyId)?.stock ?? null;
+	if (stock === before) return;
 	run('UPDATE supplies SET stock = ? WHERE id = ?', stock, supplyId);
+	if (stock !== null)
+		run("INSERT INTO supply_moves (supply_id, delta, at, reason) VALUES (?, ?, ?, 'count')", supplyId, stock - (before ?? 0), now);
+}
+
+/** Un réassort se défait (faute de frappe) : le mouvement disparaît et le stock revient. Les autres mouvements restent. */
+export function undoRestock(moveId: number) {
+	const m = get<{ supply_id: number; delta: number }>(
+		"SELECT supply_id, delta FROM supply_moves WHERE id = ? AND sheet_id IS NULL AND event_id IS NULL AND (reason = 'restock' OR reason IS NULL)",
+		moveId
+	);
+	if (!m) throw new Error('Seul un réassort peut être annulé.');
+	tx(() => {
+		run('DELETE FROM supply_moves WHERE id = ?', moveId);
+		run('UPDATE supplies SET stock = MAX(0, stock - ?) WHERE id = ? AND stock IS NOT NULL', m.delta, m.supply_id);
+	});
+}
+
+export type JournalEntry = { id: number; kind: 'print' | 'restock' | 'count'; delta: number; at: number; event: string | null; sheets: number };
+
+/**
+ * Historique d'une fourniture, du plus récent au plus ancien : réassorts et inventaires un par un,
+ * impressions regroupées par événement (dos rendus déduits).
+ */
+export function supplyJournal(supplyId: number, limit = 20): JournalEntry[] {
+	return all<{ id: number; kind: JournalEntry['kind']; delta: number; at: number; event: string | null; sheets: number }>(
+		`SELECT m.id, CASE m.reason WHEN 'count' THEN 'count' ELSE 'restock' END AS kind, m.delta, m.at, NULL AS event, 0 AS sheets
+		 FROM supply_moves m WHERE m.supply_id = ? AND m.sheet_id IS NULL AND m.event_id IS NULL
+		 UNION ALL
+		 SELECT MAX(m.id), 'print', SUM(m.delta), MAX(m.at), e.name, COUNT(DISTINCT m.sheet_id)
+		 FROM supply_moves m LEFT JOIN events e ON e.id = m.event_id
+		 WHERE m.supply_id = ? AND (m.sheet_id IS NOT NULL OR m.event_id IS NOT NULL) GROUP BY m.event_id
+		 ORDER BY at DESC LIMIT ?`,
+		supplyId,
+		supplyId,
+		limit
+	);
 }
 
 /** Commande pas encore payée qui garde sa place : précommande, ou passée depuis moins de 2 h (au-delà, client parti). */
@@ -228,7 +266,7 @@ export function supplyStatus(now = Date.now()) {
 		'SELECT ps.supply_id, p.id AS product_id, p.name, p.active FROM product_supplies ps JOIN products p ON p.id = ps.product_id ORDER BY p.id'
 	);
 	const used = all<{ supply_id: number; n: number; first: number }>(
-		'SELECT supply_id, -SUM(delta) AS n, MIN(at) AS first FROM supply_moves WHERE delta < 0 AND at >= ? GROUP BY supply_id',
+		'SELECT supply_id, -SUM(delta) AS n, MIN(at) AS first FROM supply_moves WHERE delta < 0 AND sheet_id IS NOT NULL AND at >= ? GROUP BY supply_id',
 		now - WINDOW
 	);
 	const alert = alertMinutes();

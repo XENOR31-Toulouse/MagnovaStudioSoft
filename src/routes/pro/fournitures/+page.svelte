@@ -16,6 +16,13 @@
 		return s.hoursLeft < 1 ? `environ ${Math.max(5, Math.round((s.hoursLeft * 60) / 5) * 5)} min` : `environ ${Math.round(s.hoursLeft)} h`;
 	};
 	const unit = (s: S) => (s.per === 'sheet' ? 'feuille' : 'pièce');
+	const when = (t: number) => {
+		const d = new Date(t);
+		// L'année seulement quand ce n'est pas celle-ci.
+		const year = d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' as const } : {};
+		return d.toLocaleString('fr-FR', { day: 'numeric', month: 'short', ...year, hour: '2-digit', minute: '2-digit' });
+	};
+	const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`);
 	const alerts = $derived(data.supplies.filter((s) => s.low));
 	const money = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
 	// Valeur du stock compté, au prix d'achat (fournitures sans prix ou pas comptées : laissées de côté).
@@ -84,6 +91,32 @@
 					{/if}
 					<button>Ajouter</button>
 				</form>
+				<details>
+					<summary>Historique</summary>
+					{#if data.journal[s.id]?.length}
+						<ul class="journal">
+							{#each data.journal[s.id] as m (m.id)}
+								<li>
+									<time>{when(m.at)}</time>
+									<span>
+										{#if m.kind === 'print'}Impression · {m.event ?? 'événement supprimé'}{m.sheets ? ` (${m.sheets} planche${m.sheets > 1 ? 's' : ''})` : ''}
+										{:else if m.kind === 'count'}Inventaire
+										{:else}{m.delta > 0 ? 'Réassort' : 'Retrait'}{/if}
+									</span>
+									<strong class:good={m.delta > 0}>{signed(m.delta)}</strong>
+									{#if m.kind === 'restock'}
+										<form method="POST" action="?/undo" use:enhance>
+											<input type="hidden" name="move" value={m.id} />
+											<button class="link" onclick={(e) => !confirm(`Annuler ce ${m.delta > 0 ? 'réassort' : 'retrait'} de ${Math.abs(m.delta)} ?`) && e.preventDefault()}>Annuler</button>
+										</form>
+									{/if}
+								</li>
+							{/each}
+						</ul>
+					{:else}
+						<p class="muted" style="margin: 8px 0 0">Rien pour l’instant.</p>
+					{/if}
+				</details>
 				<details>
 					<summary>Modifier</summary>
 					<form method="POST" action="?/update" use:enhance={keep} class="stack edit">
@@ -315,11 +348,47 @@
 	}
 	details:not(.card) {
 		grid-column: 1 / -1;
+		min-width: 0;
 	}
 	summary {
 		cursor: pointer;
 		font-size: 0.85rem;
 		color: var(--accent);
+	}
+	.journal {
+		list-style: none;
+		padding: 0;
+		margin: 8px 0 0;
+		font-size: 0.85rem;
+	}
+	.journal li {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px 12px;
+		align-items: center;
+		padding: 4px 0;
+		border-bottom: 1px solid var(--line);
+	}
+	.journal time {
+		color: var(--muted);
+		min-width: 120px;
+	}
+	.journal span {
+		flex: 1;
+		min-width: 160px;
+	}
+	.journal form {
+		margin: 0;
+	}
+	.link {
+		background: none;
+		border: 0;
+		padding: 0;
+		min-height: 0;
+		color: var(--accent);
+		font-size: 0.8rem;
+		text-decoration: underline;
+		cursor: pointer;
 	}
 	.edit {
 		margin-top: 10px;
