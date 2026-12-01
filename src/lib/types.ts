@@ -107,6 +107,8 @@ export type Order = {
 	preorder: number;
 	/** Payée en ligne : le PaymentIntent Stripe (pour rembourser). */
 	stripe_payment: string | null;
+	/** Emails : 1 = ticket envoyé, « prête » à envoyer ; 2 = « prête » envoyé. */
+	mail_ready: number | null;
 };
 
 export type Sheet = {

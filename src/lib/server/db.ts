@@ -197,7 +197,9 @@ const EXTRA_COLUMNS: [table: string, column: string, type: string][] = [
 	['events', 'opens_at', 'INTEGER'],
 	['orders', 'preorder', 'INTEGER NOT NULL DEFAULT 0'],
 	// Paiement en ligne : le PaymentIntent Stripe, pour rembourser si la commande est annulée.
-	['orders', 'stripe_payment', 'TEXT']
+	['orders', 'stripe_payment', 'TEXT'],
+	// Emails : 1 = ticket envoyé, « prête » à envoyer ; 2 = « prête » envoyé ; NULL = pas d'email.
+	['orders', 'mail_ready', 'INTEGER']
 ];
 
 function addColumns(d: DatabaseSync) {

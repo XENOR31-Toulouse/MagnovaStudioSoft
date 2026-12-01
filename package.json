@@ -21,6 +21,7 @@
 		"@sveltejs/adapter-node": "^6.0.6",
 		"@sveltejs/kit": "^3.2.0",
 		"@sveltejs/vite-plugin-svelte": "^7.3.1",
+		"@types/nodemailer": "^8.0.2",
 		"@types/qrcode": "^1.5.6",
 		"svelte": "^5.57.3",
 		"svelte-check": "^4.7.8",
@@ -30,6 +31,7 @@
 	},
 	"dependencies": {
 		"@node-rs/argon2": "^2.2.2",
+		"nodemailer": "^10.5.0",
 		"pdf-lib": "^1.17.1",
 		"qrcode": "^1.5.4",
 		"sharp": "^0.35.6"

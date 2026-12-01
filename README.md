@@ -106,6 +106,15 @@ Développeurs → Webhooks → ajouter `https://<domaine>/api/stripe/webhook` av
 `STRIPE_WEBHOOK_SECRET`. Sans webhook, le paiement est quand même validé quand le client revient sur son ticket,
 mais pas s'il ferme la page avant. Essayer d'abord avec les clés de test (`sk_test_…`, carte 4242 4242 4242 4242).
 
+## Emails
+
+Si le client donne son email : son ticket juste après la commande, puis « ta commande est prête » quand sa
+planche est imprimée (une seule fois). Sans configuration, aucun email ne part.
+
+Dans `.env` : `SMTP_URL` (le serveur d'envoi de ton fournisseur, ex. `smtps://utilisateur:motdepasse@ssl0.ovh.net:465`
+ou Brevo, Gmail…), `MAIL_FROM` (ex. `Magnova Studio <commande@magnova.fr>`, une adresse de ce fournisseur) et
+`PUBLIC_URL` (pour le lien du ticket). En dev, `SMTP_URL=log` affiche les emails dans la console sans les envoyer.
+
 ## Agent d'impression (PC du stand)
 
 1. Installer [Node.js](https://nodejs.org) (LTS) et [SumatraPDF](https://www.sumatrapdfreader.org).
@@ -123,4 +132,4 @@ mais pas s'il ferme la page avant. Essayer d'abord avec les clés de test (`sk_t
 - Tester tôt sur de vrais iPhone et Android (mémoire Safari, HEIC), puis la répétition générale :
   20 commandes depuis plusieurs téléphones, réseau lent, impression, découpe.
 - Empaqueter l'agent en `.exe` (pour l'instant il faut Node sur le PC du stand).
-- Phase 2 : modèles d'événement, export CSV, appli pro installable. Phase 3 : emails.
+- Phase 2 : modèles d'événement, export CSV, appli pro installable.
