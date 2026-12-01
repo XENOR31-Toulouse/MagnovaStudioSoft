@@ -68,6 +68,76 @@ export function setStock(supplyId: number, stock: number | null) {
 	run('UPDATE supplies SET stock = ? WHERE id = ?', stock, supplyId);
 }
 
+/** Commande pas encore payée qui garde sa place : précommande, ou passée depuis moins de 2 h (au-delà, client parti). */
+const PENDING_HOLD = 2 * 3600_000;
+
+/**
+ * Ce qui est déjà promis mais pas encore sorti de l'imprimante, par fourniture :
+ * pièces sur des planches pas encore imprimées, et commandes en attente de paiement.
+ * Le papier : une feuille par planche en attente.
+ */
+export function reservedBySupply(now = Date.now()) {
+	const rows = all<{ supply_id: number; n: number }>(
+		`WITH waiting (product_id, n) AS (
+		   SELECT oi.product_id, COUNT(*) FROM sheet_slots ss
+		   JOIN sheets s ON s.id = ss.sheet_id AND s.status != 'printed' AND s.printed_at IS NULL
+		   JOIN order_items oi ON oi.id = ss.order_item_id GROUP BY oi.product_id
+		   UNION ALL
+		   SELECT oi.product_id, SUM(oi.copies) FROM order_items oi
+		   JOIN orders o ON o.id = oi.order_id JOIN events e ON e.id = o.event_id
+		   WHERE o.status = 'pending' AND e.status != 'closed' AND (o.preorder = 1 OR o.created_at >= ?) GROUP BY oi.product_id
+		 )
+		 SELECT ps.supply_id, SUM(w.n) AS n FROM waiting w
+		 JOIN product_supplies ps ON ps.product_id = w.product_id
+		 JOIN supplies su ON su.id = ps.supply_id AND su.per = 'piece' GROUP BY ps.supply_id
+		 UNION ALL
+		 SELECT su.id, COUNT(*) FROM sheets sh JOIN supplies su ON su.per = 'sheet'
+		 WHERE sh.status != 'printed' AND EXISTS (SELECT 1 FROM sheet_slots WHERE sheet_id = sh.id)
+		   AND (EXISTS (SELECT 1 FROM product_supplies ps WHERE ps.supply_id = su.id AND ps.product_id = sh.product_id)
+		        OR (NOT EXISTS (SELECT 1 FROM product_supplies ps WHERE ps.supply_id = su.id)
+		            AND NOT EXISTS (SELECT 1 FROM product_supplies ps JOIN supplies o ON o.id = ps.supply_id AND o.per = 'sheet'
+		                            WHERE ps.product_id = sh.product_id)))
+		 GROUP BY su.id`,
+		now - PENDING_HOLD
+	);
+	return new Map(rows.map((r) => [r.supply_id, r.n]));
+}
+
+/** Formats dont une fourniture comptée n'a plus rien de libre (stock moins ce qui est déjà promis). */
+export function unavailableProducts(now = Date.now()) {
+	const reserved = reservedBySupply(now);
+	const links = all<{ product_id: number; supply_id: number; stock: number }>(
+		'SELECT ps.product_id, ps.supply_id, s.stock FROM product_supplies ps JOIN supplies s ON s.id = ps.supply_id WHERE s.stock IS NOT NULL'
+	);
+	return new Set(links.filter((l) => l.stock - (reserved.get(l.supply_id) ?? 0) <= 0).map((l) => l.product_id));
+}
+
+/**
+ * Une commande qui demande plus de pièces qu'il n'en reste de libres :
+ * le message pour le client, ou null si tout tient.
+ */
+export function shortage(items: { productId: number; copies: number }[], now = Date.now()) {
+	const reserved = reservedBySupply(now);
+	const wanted = new Map<number, number>();
+	for (const it of items) wanted.set(it.productId, (wanted.get(it.productId) ?? 0) + it.copies);
+	const links = all<{ product_id: number; supply_id: number; stock: number; name: string }>(
+		`SELECT ps.product_id, ps.supply_id, s.stock, p.name FROM product_supplies ps
+		 JOIN supplies s ON s.id = ps.supply_id AND s.per = 'piece' AND s.stock IS NOT NULL
+		 JOIN products p ON p.id = ps.product_id`
+	);
+	for (const supplyId of new Set(links.map((l) => l.supply_id))) {
+		const mine = links.filter((l) => l.supply_id === supplyId && wanted.has(l.product_id));
+		if (!mine.length) continue;
+		const need = mine.reduce((n, l) => n + wanted.get(l.product_id)!, 0);
+		const free = Math.max(0, mine[0].stock - (reserved.get(supplyId) ?? 0));
+		if (need > free) {
+			const names = mine.map((l) => `« ${l.name} »`).join(', ');
+			return free ? `Il ne reste que ${free} pièce${free > 1 ? 's' : ''} ${names} pour l’instant.` : `${names} : plus disponible pour l’instant.`;
+		}
+	}
+	return null;
+}
+
 /** État de chaque fourniture : stock, rythme récent, temps qu'elle tient encore, alerte. */
 export function supplyStatus(now = Date.now()) {
 	const supplies = all<Supply>('SELECT id, name, per, stock FROM supplies ORDER BY per DESC, name');
@@ -79,16 +149,22 @@ export function supplyStatus(now = Date.now()) {
 		now - WINDOW
 	);
 	const alert = alertMinutes();
+	const reservedMap = reservedBySupply(now);
 	return supplies.map((s) => {
 		const u = used.find((x) => x.supply_id === s.id);
+		const reserved = reservedMap.get(s.id) ?? 0;
+		// Libre : ce qui reste une fois servies les pièces déjà commandées.
+		const available = s.stock === null ? null : Math.max(0, s.stock - reserved);
 		// Par heure, depuis la première consommation de la fenêtre (au moins 30 min, pour ne pas s'affoler au début).
 		const perHour = u ? u.n / (Math.max(now - u.first, 1800_000) / 3600_000) : 0;
-		const hoursLeft = s.stock !== null && perHour > 0 ? s.stock / perHour : null;
-		const out = s.stock === 0;
+		const hoursLeft = available !== null && perHour > 0 ? available / perHour : null;
+		const out = available === 0;
 		const low = out || (hoursLeft !== null && hoursLeft * 60 < alert);
 		return {
 			...s,
 			products: links.filter((l) => l.supply_id === s.id).map((l) => ({ id: l.product_id, name: l.name, active: !!l.active })),
+			reserved,
+			available,
 			perHour: Math.round(perHour * 10) / 10,
 			hoursLeft,
 			out,

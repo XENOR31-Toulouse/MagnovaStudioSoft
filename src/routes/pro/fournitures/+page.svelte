@@ -8,7 +8,8 @@
 	const keep = () => ({ update }: { update: (o?: { reset?: boolean }) => Promise<void> }) => update({ reset: false });
 	const lasts = (s: S) => {
 		if (s.stock === null) return 'stock à compter';
-		if (s.out) return s.products.length ? 'épuisé · masqué aux clients' : 'épuisé';
+		const gone = s.stock ? 'tout est réservé' : 'épuisé';
+		if (s.out) return s.products.length ? `${gone} · masqué aux clients` : gone;
 		if (s.hoursLeft === null) return 'pas encore utilisé aujourd’hui';
 		if (s.hoursLeft >= 12) return 'toute la journée';
 		return s.hoursLeft < 1 ? `environ ${Math.max(5, Math.round((s.hoursLeft * 60) / 5) * 5)} min` : `environ ${Math.round(s.hoursLeft)} h`;
@@ -22,7 +23,8 @@
 <h1>Fournitures</h1>
 <p class="muted">
 	Ce qu’il faut pour monter chaque pièce. Le stock baisse tout seul quand une planche sort de l’imprimante.
-	Quand une fourniture tombe à 0, les formats qui en ont besoin ne sont plus proposés aux clients.
+	Les pièces déjà commandées mais pas encore imprimées sont mises de côté : quand il ne reste plus rien de libre,
+	les formats qui en ont besoin ne sont plus proposés aux clients.
 	Un papier lié à certains formats ne baisse que pour leurs planches ; lié à aucun, il sert pour tous les autres.
 </p>
 {#if form?.error}<p class="error">{form.error}</p>{/if}
@@ -30,7 +32,7 @@
 {#each alerts as s (s.id)}
 	<div class="alert">
 		<div>
-			<strong>⚠ {s.name} : {s.out ? 'épuisé' : `plus que ${s.stock}`}</strong>
+			<strong>⚠ {s.name} : {s.out ? (s.stock ? 'tout est réservé' : 'épuisé') : `plus que ${s.available} de libres`}</strong>
 			<span>
 				{#if s.out}{s.products.length ? `${s.products.map((p) => p.name).join(', ')} : masqué aux clients jusqu’au réassort.` : 'À racheter.'}
 				{:else}Au rythme des 3 dernières heures ({s.perHour} par heure), il en reste pour {lasts(s)}.{/if}
@@ -56,7 +58,7 @@
 				</div>
 				<div class="stock">
 					<span class="serif">{s.stock ?? '—'}</span>
-					<small>{s.stock === null ? '' : `${unit(s)}${(s.stock ?? 0) > 1 ? 's' : ''}`}</small>
+					<small>{s.stock === null ? '' : `${unit(s)}${(s.stock ?? 0) > 1 ? 's' : ''}`}{s.reserved && s.stock !== null ? ` · ${s.reserved} promise${s.reserved > 1 ? 's' : ''}` : ''}</small>
 				</div>
 				<div class="rate"><span>{s.perHour ? `${s.perHour} / h` : '—'}</span><small>rythme</small></div>
 				<div class="left" class:warn={s.low && !s.out} class:bad={s.out}>{lasts(s)}</div>

@@ -11,7 +11,7 @@ import { eventOffer, getEvent } from './catalog';
 import { eventDir, toAbs, toRel } from './files';
 import { notify } from './bus';
 import { purgeDrops } from './drops';
-import { consumeSheet } from './supplies';
+import { consumeSheet, shortage } from './supplies';
 import { sheetPdf } from './pdf';
 import { layoutSlots, sheetSlots, sheetSummary } from './sheets';
 import { getSettings } from './settings';
@@ -72,6 +72,9 @@ export function createOrder(event: EventRow, input: NewOrder) {
 	const total = priceItems(event.id, input.items);
 	const guest = input.guest && /^[\w-]{8,64}$/.test(input.guest) ? input.guest : null;
 	const order = tx(() => {
+		// Dans la transaction : deux clients ne peuvent pas prendre les mêmes derniers dos.
+		const short = event.status === 'open' ? shortage(input.items) : null;
+		if (short) throw new OrderError(short);
 		const gift = offeredShare(event, input.items, guest, total);
 		const { n } = get<{ n: number }>('SELECT COALESCE(MAX(number), 0) + 1 AS n FROM orders WHERE event_id = ?', event.id)!;
 		const token = randomBytes(16).toString('base64url');
