@@ -35,9 +35,13 @@ et les planches A4 payées s'impriment toutes seules. Le plan complet est dans
   pour un client sans téléphone ou sans réseau. Photo prise avec la tablette, galerie, ou QR « envoi seul »
   que le client scanne pour juste envoyer ses photos ; encaissée tout de suite (ou plus tard).
 - **Fournitures** (dos aimantés, épingles, attaches, papier) : stock décompté à chaque planche imprimée
-  (par pièce ou par planche), rythme des 3 dernières heures et « tient encore ≈ 1 h », bandeau d'alerte
-  dans l'espace pro, format masqué aux clients quand une de ses fournitures est à 0, liste à emporter
-  calculée sur l'événement passé du même nom (+ 10 %). Un stock vide (« à compter ») ne bloque rien.
+  (par pièce ou par planche ; papier lié à certains formats ou à tous ; une réimpression ne reprend que le
+  papier ; une pièce ratée avant montage rend son dos), rythme des 3 dernières heures et « tient encore ≈ 1 h »,
+  bandeau d'alerte dans l'espace pro. Les pièces commandées pas encore imprimées sont mises de côté : un format
+  sans rien de libre est masqué aux clients, et une commande trop grande est refusée. Prix d'achat par lot
+  (coût matière des formats, valeur du stock), fournisseur, lien et seuil de réassort : liste de courses par
+  fournisseur. Liste à emporter sur la moyenne des 3 derniers événements du même nom, précommandes comprises
+  (+ 10 % et la casse). Historique par fourniture, réassort annulable. Un stock vide (« à compter ») ne bloque rien.
 - **Saison et rentabilité** : prix de l'emplacement et heures de stand dans l'événement, coût matière
   par pièce dans Produits. Le bilan gagne une tuile Marge ; la page Saison donne, année par année, la marge
   et les euros par heure de stand de chaque événement, avec celui à refaire et celui à revoir.

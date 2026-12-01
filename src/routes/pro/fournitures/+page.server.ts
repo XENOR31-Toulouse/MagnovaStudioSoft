@@ -2,7 +2,17 @@ import { fail } from '@sveltejs/kit';
 import { all, get, run, tx } from '#lib/server/db.ts';
 import { parseEuros } from '#lib/server/files.ts';
 import { setSetting } from '#lib/server/settings.ts';
-import { alertMinutes, createDefaultSupplies, packingList, restock, setStock, shoppingList, supplyStatus } from '#lib/server/supplies.ts';
+import {
+	alertMinutes,
+	createDefaultSupplies,
+	packingList,
+	restock,
+	setStock,
+	shoppingList,
+	supplyJournal,
+	supplyStatus,
+	undoRestock
+} from '#lib/server/supplies.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ depends }) => {
@@ -13,8 +23,10 @@ export const load: PageServerLoad = ({ depends }) => {
 		 ORDER BY status = 'open' DESC, date >= date('now') DESC, ABS(julianday(date) - julianday('now')) LIMIT 1`
 	);
 	const list = next ? packingList(next.id) : null;
+	const supplies = supplyStatus();
 	return {
-		supplies: supplyStatus(),
+		supplies,
+		journal: Object.fromEntries(supplies.map((s) => [s.id, supplyJournal(s.id)])),
 		products: all<{ id: number; name: string; active: number }>('SELECT id, name, active FROM products ORDER BY active DESC, id'),
 		alertMin: alertMinutes(),
 		next: next ? { ...next, list } : null,
@@ -107,6 +119,13 @@ export const actions: Actions = {
 			// « 2 lots » de 100 : 200 pièces.
 			const size = f.get('unit') === 'pack' ? (get<{ pack_size: number }>('SELECT pack_size FROM supplies WHERE id = ?', id)?.pack_size ?? 1) : 1;
 			restock(id, Number(f.get('quantity')) * size);
+		} catch (e) {
+			return fail(400, { error: (e as Error).message });
+		}
+	},
+	undo: async ({ request }) => {
+		try {
+			undoRestock(Number((await request.formData()).get('move')));
 		} catch (e) {
 			return fail(400, { error: (e as Error).message });
 		}

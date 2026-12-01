@@ -245,4 +245,27 @@ describe('fournitures', () => {
 		expect(after.lost - before.lost).toBe(1);
 		expect(after.pieces - before.pieces).toBe(2); // les 2 pièces refaites
 	});
+
+	it('garde l’historique : impressions par événement, réassorts annulables, inventaires', () => {
+		const piece = get<{ id: number; name: string }>(
+			'SELECT s.id, s.name FROM supplies s JOIN product_supplies ps ON ps.supply_id = s.id WHERE ps.product_id = ?',
+			productId
+		)!;
+		supplies.setStock(piece.id, 50, Date.now() + 1);
+		supplies.restock(piece.id, 1000, Date.now() + 2); // faute de frappe : 100
+		let journal = supplies.supplyJournal(piece.id);
+		expect(journal[0]).toMatchObject({ kind: 'restock', delta: 1000 });
+		expect(journal[1]).toMatchObject({ kind: 'count' });
+		expect(journal.find((m) => m.kind === 'print' && m.event === 'Kermesse')).toMatchObject({ delta: -3, sheets: 3 });
+		supplies.undoRestock(journal[0].id);
+		expect(stock(piece.name)).toBe(50);
+		expect(() => supplies.undoRestock(journal[1].id)).toThrow(/réassort/);
+		// Ni l'inventaire ni un retrait ne comptent comme consommation dans le rythme.
+		supplies.setStock(piece.id, 10);
+		journal = supplies.supplyJournal(piece.id);
+		expect(journal[0]).toMatchObject({ kind: 'count', delta: -40 });
+		const rate = supplies.supplyStatus().find((s) => s.id === piece.id)!.perHour;
+		supplies.restock(piece.id, -5);
+		expect(supplies.supplyStatus().find((s) => s.id === piece.id)!.perHour).toBe(rate);
+	});
 });
