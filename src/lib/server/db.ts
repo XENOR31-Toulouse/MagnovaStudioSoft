@@ -206,7 +206,11 @@ const EXTRA_COLUMNS: [table: string, column: string, type: string][] = [
 	// Réassort : où l'acheter, et en dessous de combien en racheter.
 	['supplies', 'supplier', 'TEXT'],
 	['supplies', 'url', 'TEXT'],
-	['supplies', 'reorder_at', 'INTEGER']
+	['supplies', 'reorder_at', 'INTEGER'],
+	// Casse : la pièce ratée a-t-elle gâché son dos ? (NULL = pièce d'avant : comptée comme gâchée.)
+	['sheet_slots', 'wasted', 'INTEGER'],
+	// Mouvement de stock : NULL = impression ou réassort, 'return' = dos rendu (pièce ratée avant montage).
+	['supply_moves', 'reason', 'TEXT']
 ];
 
 function addColumns(d: DatabaseSync) {

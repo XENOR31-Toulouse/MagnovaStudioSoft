@@ -31,6 +31,7 @@
 	Les pièces déjà commandées mais pas encore imprimées sont mises de côté : quand il ne reste plus rien de libre,
 	les formats qui en ont besoin ne sont plus proposés aux clients.
 	Un papier lié à certains formats ne baisse que pour leurs planches ; lié à aucun, il sert pour tous les autres.
+	Une pièce à refaire pour sa couleur ou sa photo, pas encore montée, rend son dos.
 </p>
 {#if form?.error}<p class="error">{form.error}</p>{/if}
 
@@ -66,7 +67,11 @@
 					<span class="serif">{s.stock ?? '—'}</span>
 					<small>{s.stock === null ? '' : `${unit(s)}${(s.stock ?? 0) > 1 ? 's' : ''}`}{s.reserved && s.stock !== null ? ` · ${s.reserved} promise${s.reserved > 1 ? 's' : ''}` : ''}</small>
 				</div>
-				<div class="rate"><span>{s.perHour ? `${s.perHour} / h` : '—'}</span><small>{s.unitCents === null ? 'rythme' : `rythme · ${money(s.unitCents)} €`}</small></div>
+				<div class="rate">
+					<span>{s.perHour ? `${s.perHour} / h` : '—'}</span>
+					<small>{s.unitCents === null ? 'rythme' : `rythme · ${money(s.unitCents)} €`}</small>
+					{#if s.breakage && s.breakage.pieces >= 20}<small title="Pièces ratées au montage (bulle, coupe…) sur {s.breakage.pieces} sorties">casse {Math.round(s.breakage.rate * 1000) / 10} %</small>{/if}
+				</div>
 				<div class="left" class:warn={s.low && !s.out} class:bad={s.out}>{lasts(s)}{#if s.reorder && !s.low}<br /><small class="warn">sous le seuil : à racheter</small>{/if}</div>
 				<form method="POST" action="?/restock" use:enhance class="add">
 					<input type="hidden" name="id" value={s.id} />
