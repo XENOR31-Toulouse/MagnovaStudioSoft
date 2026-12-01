@@ -16,12 +16,16 @@ let eventId: number;
 let productId: number;
 const stock = (name: string) => get<{ stock: number | null }>('SELECT stock FROM supplies WHERE name = ?', name)!.stock;
 
-async function paidOrder(copies: number) {
+async function newOrder(ev: number, copies: number) {
 	const id = randomUUID();
-	const file = orders.uploadPath(eventId, productId, id);
+	const file = orders.uploadPath(ev, productId, id);
 	mkdirSync(path.dirname(file), { recursive: true });
 	await sharp({ create: { width: 600, height: 600, channels: 3, background: '#6040a0' } }).jpeg().toFile(file);
-	const o = orders.createOrder(getEvent(eventId)!, { firstName: 'Léa', items: [{ upload: id, productId, copies }] });
+	return orders.createOrder(getEvent(ev)!, { firstName: 'Léa', items: [{ upload: id, productId, copies }] });
+}
+
+async function paidOrder(copies: number) {
+	const o = await newOrder(eventId, copies);
 	await orders.payOrder(o.id, 'cash');
 	await orders.printNow(eventId);
 	for (const s of all<{ id: number }>("SELECT id FROM sheets WHERE status = 'ready'")) orders.markSheetPrintedByHand(s.id);
@@ -117,5 +121,30 @@ describe('fournitures', () => {
 		const piece = list.items.find((i) => i.name.includes('·'))!;
 		expect(piece.used).toBe(6);
 		expect(piece.need).toBe(7); // 6 × 1,1 arrondi au-dessus
+	});
+
+	it('met de côté les pièces commandées et pas encore imprimées', async () => {
+		const fair = createEvent('Fête du village', '2026-12-13');
+		run("UPDATE events SET status = 'open', print_mode = 'full' WHERE id = ?", fair);
+		const piece = get<{ id: number; name: string }>(
+			'SELECT s.id, s.name FROM supplies s JOIN product_supplies ps ON ps.supply_id = s.id WHERE ps.product_id = ?',
+			productId
+		)!;
+		supplies.setStock(piece.id, 3);
+		const waiting = await newOrder(fair, 2); // pas encore payée : gardée 2 h
+		const status = () => supplies.supplyStatus().find((s) => s.id === piece.id)!;
+		expect(status()).toMatchObject({ stock: 3, reserved: 2, available: 1 });
+		await expect(newOrder(fair, 2)).rejects.toThrow('Il ne reste que 1 pièce');
+		await newOrder(fair, 1);
+		expect(status().out).toBe(true);
+		expect(eventOffer(fair).some((p) => p.id === productId)).toBe(false);
+		// Une commande en attente depuis plus de 2 h ne bloque plus rien.
+		expect(supplies.reservedBySupply(Date.now() + 3 * 3600_000).get(piece.id)).toBeUndefined();
+		// Payée puis imprimée : le stock baisse et la réservation tombe d'autant.
+		await orders.payOrder(waiting.id, 'cash');
+		expect(status()).toMatchObject({ stock: 3, reserved: 3 });
+		await orders.printNow(fair);
+		for (const s of all<{ id: number }>("SELECT id FROM sheets WHERE status = 'ready'")) orders.markSheetPrintedByHand(s.id);
+		expect(status()).toMatchObject({ stock: 1, reserved: 1, available: 0 });
 	});
 });

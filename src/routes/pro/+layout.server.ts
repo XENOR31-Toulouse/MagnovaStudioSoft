@@ -7,7 +7,7 @@ export const load: LayoutServerLoad = ({ depends, cookies }) => {
 	depends('app:agent');
 	// Fournitures presque épuisées : bandeau sur toutes les pages pro (pas sur la page de connexion).
 	const alerts = hasSession(cookies)
-		? supplyAlerts().map((s) => ({ id: s.id, name: s.name, stock: s.stock, out: s.out, hoursLeft: s.hoursLeft }))
+		? supplyAlerts().map((s) => ({ id: s.id, name: s.name, stock: s.available, out: s.out, hoursLeft: s.hoursLeft }))
 		: [];
 	return { agentSeen: agent.lastSeen, supplyAlerts: alerts };
 };

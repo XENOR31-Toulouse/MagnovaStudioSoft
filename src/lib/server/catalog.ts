@@ -1,8 +1,9 @@
 import { randomInt } from 'node:crypto';
 import { all, get, run, tx } from './db';
+import { unavailableProducts } from './supplies';
 import type { EventRow, OfferProduct } from '#lib/types.ts';
 
-/** Produits et packs proposés sur un événement : produits actifs, dont aucune fourniture n'est épuisée. */
+/** Produits et packs proposés sur un événement : produits actifs, dont aucune fourniture n'est épuisée ni toute réservée. */
 export function eventOffer(eventId: number): OfferProduct[] {
 	const rows = all<{
 		product_id: number;
@@ -27,8 +28,10 @@ export function eventOffer(eventId: number): OfferProduct[] {
 		 ORDER BY p.id, pp.quantity`,
 		eventId
 	);
+	// Événement ouvert : un format dont tout est déjà promis disparaît aussi (en précommande, on aura réassorti d'ici là).
+	const out = get<{ status: string }>('SELECT status FROM events WHERE id = ?', eventId)?.status === 'open' ? unavailableProducts() : new Set<number>();
 	const byId = new Map<number, OfferProduct>();
-	for (const r of rows) {
+	for (const r of rows.filter((r) => !out.has(r.product_id))) {
 		let p = byId.get(r.product_id);
 		if (!p) {
 			p = {
