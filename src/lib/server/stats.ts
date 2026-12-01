@@ -1,6 +1,7 @@
 import { FAIL_REASONS, type FailReason } from '#lib/types.ts';
 import { all, get } from './db';
 import { waitEstimate } from './progress';
+import { supplyCosts } from './supplies';
 
 /** Heures affichées en heure de Paris, même si le serveur tourne en UTC. */
 export const TZ = process.env.DISPLAY_TZ ?? 'Europe/Paris';
@@ -34,18 +35,27 @@ export function liveStats(eventId: number, now = Date.now()) {
 
 /**
  * Ce que l'événement a rapporté une fois payés l'emplacement et la matière.
- * Matière = chaque pièce sortie de l'imprimante (refaites comprises) × le coût de son format.
+ * Matière = chaque pièce sortie de l'imprimante (refaites comprises) × le coût de son format :
+ * celui saisi dans Produits, sinon celui calculé d'après le prix des fournitures.
  */
 export function eventMargin(eventId: number) {
 	const e = get<{ stand_fee_cents: number | null; stand_hours: number | null }>('SELECT stand_fee_cents, stand_hours FROM events WHERE id = ?', eventId)!;
 	const revenue = get<{ n: number }>(`SELECT COALESCE(SUM(total_cents), 0) AS n FROM orders WHERE event_id = ? AND ${PAID}`, eventId)!.n;
-	const m = get<{ material: number; pieces: number; unknown: number }>(
-		`SELECT COALESCE(SUM(p.cost_cents), 0) AS material, COUNT(*) AS pieces, COUNT(*) - COUNT(p.cost_cents) AS unknown
+	const auto = supplyCosts();
+	const m = { material: 0, pieces: 0, unknown: 0 };
+	for (const r of all<{ product_id: number; cost_cents: number | null; n: number }>(
+		`SELECT p.id AS product_id, p.cost_cents, COUNT(*) AS n
 		 FROM sheet_slots ss JOIN sheets s ON s.id = ss.sheet_id AND s.status = 'printed'
 		 JOIN order_items oi ON oi.id = ss.order_item_id JOIN products p ON p.id = oi.product_id
-		 WHERE s.event_id = ?`,
+		 WHERE s.event_id = ? GROUP BY p.id`,
 		eventId
-	)!;
+	)) {
+		const cost = r.cost_cents ?? auto.get(r.product_id) ?? null;
+		m.pieces += r.n;
+		if (cost === null) m.unknown += r.n;
+		else m.material += cost * r.n;
+	}
+	m.material = Math.round(m.material);
 	const fee = e.stand_fee_cents ?? 0;
 	const margin = revenue - fee - m.material;
 	return {

@@ -3,6 +3,7 @@ import { sheetLayout } from '#lib/layout.ts';
 import { all, run } from '#lib/server/db.ts';
 import { parseEuros } from '#lib/server/files.ts';
 import { getSettings } from '#lib/server/settings.ts';
+import { supplyCosts } from '#lib/server/supplies.ts';
 import { KINDS, type Kind, type Product } from '#lib/types.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -11,10 +12,12 @@ export const load: PageServerLoad = () => {
 	const packs = all<{ id: number; product_id: number; quantity: number; price_cents: number }>(
 		'SELECT * FROM product_packs ORDER BY quantity'
 	);
+	const auto = supplyCosts();
 	return {
 		products: all<Product>('SELECT * FROM products ORDER BY active DESC, id').map((p) => ({
 			...p,
 			perSheet: sheetLayout(p, settings).capacity,
+			autoCost: auto.get(p.id) ?? null,
 			packs: packs.filter((k) => k.product_id === p.id)
 		}))
 	};
