@@ -76,12 +76,30 @@ describe('fournitures', () => {
 		supplies.restock(get<{ id: number }>("SELECT id FROM supplies WHERE per = 'sheet'")!.id, 1);
 	});
 
+	it('un papier lié à un format ne baisse que pour ses planches', async () => {
+		const other = get<{ id: number }>('SELECT id FROM products WHERE active = 1 AND id != ? ORDER BY id LIMIT 1', productId)!.id;
+		const { id: matte } = run("INSERT INTO supplies (name, per, stock) VALUES ('Papier mat A4', 'sheet', 10)");
+		run('INSERT INTO product_supplies (product_id, supply_id) VALUES (?, ?)', other, matte);
+		const before = stock('Papier photo A4')!;
+		await paidOrder(1);
+		expect(stock('Papier mat A4')).toBe(10); // planche d'un autre format
+		expect(stock('Papier photo A4')).toBe(before - 1); // lié à aucun format : papier par défaut
+		// Une planche de l'autre format prend son papier attitré, pas le papier par défaut.
+		const { id: sheet } = run("INSERT INTO sheets (event_id, product_id, capacity, created_at) VALUES (?, ?, 1, 0)", eventId, other);
+		supplies.consumeSheet(sheet, eventId);
+		expect(stock('Papier mat A4')).toBe(9);
+		expect(stock('Papier photo A4')).toBe(before - 1);
+		run('DELETE FROM sheets WHERE id = ?', sheet);
+		run('DELETE FROM supplies WHERE id = ?', matte);
+		supplies.restock(get<{ id: number }>("SELECT id FROM supplies WHERE name = 'Papier photo A4'")!.id, 1);
+	});
+
 	it('alerte quand il reste moins d’une heure au rythme récent, et masque le format à 0', async () => {
 		const piece = get<{ id: number; name: string }>(
 			'SELECT s.id, s.name FROM supplies s JOIN product_supplies ps ON ps.supply_id = s.id WHERE ps.product_id = ?',
 			productId
 		)!;
-		// 5 pièces en 30 min = 10 / h ; il en reste 7 → moins d'une heure.
+		// 6 pièces en 30 min = 12 / h ; il en reste 6 → moins d'une heure.
 		expect(supplies.supplyAlerts().map((s) => s.name)).toContain(piece.name);
 		expect(eventOffer(eventId).some((p) => p.id === productId)).toBe(true);
 		supplies.setStock(piece.id, 0);
@@ -97,7 +115,7 @@ describe('fournitures', () => {
 		const list = supplies.packingList(next)!;
 		expect(list.from.id).toBe(eventId);
 		const piece = list.items.find((i) => i.name.includes('·'))!;
-		expect(piece.used).toBe(5);
-		expect(piece.need).toBe(6); // 5 × 1,1 arrondi au-dessus
+		expect(piece.used).toBe(6);
+		expect(piece.need).toBe(7); // 6 × 1,1 arrondi au-dessus
 	});
 });
