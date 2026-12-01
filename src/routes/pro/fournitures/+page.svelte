@@ -46,6 +46,7 @@
 		<form method="POST" action="?/restock" use:enhance class="row">
 			<input type="hidden" name="id" value={s.id} />
 			<input name="quantity" type="number" min="1" placeholder="Qté" required style="width: 90px" />
+			{#if s.pack_size > 1}<select name="unit" aria-label="Unité"><option value="pack">lots de {s.pack_size}</option><option value="unit">{unit(s)}s</option></select>{/if}
 			<button>J’en ai rajouté</button>
 		</form>
 	</div>
@@ -66,10 +67,16 @@
 					<small>{s.stock === null ? '' : `${unit(s)}${(s.stock ?? 0) > 1 ? 's' : ''}`}{s.reserved && s.stock !== null ? ` · ${s.reserved} promise${s.reserved > 1 ? 's' : ''}` : ''}</small>
 				</div>
 				<div class="rate"><span>{s.perHour ? `${s.perHour} / h` : '—'}</span><small>{s.unitCents === null ? 'rythme' : `rythme · ${money(s.unitCents)} €`}</small></div>
-				<div class="left" class:warn={s.low && !s.out} class:bad={s.out}>{lasts(s)}</div>
+				<div class="left" class:warn={s.low && !s.out} class:bad={s.out}>{lasts(s)}{#if s.reorder && !s.low}<br /><small class="warn">sous le seuil : à racheter</small>{/if}</div>
 				<form method="POST" action="?/restock" use:enhance class="add">
 					<input type="hidden" name="id" value={s.id} />
-					<input name="quantity" type="number" min="1" placeholder="+ Qté" required aria-label="Quantité ajoutée" />
+					{#if s.pack_size > 1}
+						<!-- Acheté par lots : on compte en lots (à l'unité : « Stock compté » dans Modifier). -->
+						<input type="hidden" name="unit" value="pack" />
+						<input name="quantity" type="number" min="1" placeholder="+ lots" required aria-label="Lots de {s.pack_size} ajoutés" title="Lots de {s.pack_size}" />
+					{:else}
+						<input name="quantity" type="number" min="1" placeholder="+ Qté" required aria-label="Quantité ajoutée" />
+					{/if}
 					<button>Ajouter</button>
 				</form>
 				<details>
@@ -90,6 +97,11 @@
 						<div class="row">
 							<label style="flex: 1; min-width: 140px">Prix d’achat (€) <input name="pack_price" inputmode="decimal" value={s.pack_cents === null ? '' : money(s.pack_cents)} placeholder="ex. 12,90" /></label>
 							<label style="flex: 1; min-width: 140px">pour (quantité) <input name="pack_size" type="number" min="1" value={s.pack_size} /></label>
+							<label style="flex: 1; min-width: 140px">Racheter sous <input name="reorder_at" type="number" min="0" value={s.reorder_at ?? ''} placeholder="pas de seuil" /></label>
+						</div>
+						<div class="row">
+							<label style="flex: 1; min-width: 160px">Fournisseur <input name="supplier" value={s.supplier ?? ''} placeholder="ex. Badge Maker" /></label>
+							<label style="flex: 2; min-width: 200px">Lien de commande <input name="url" type="url" value={s.url ?? ''} placeholder="https://…" /></label>
 						</div>
 						<fieldset>
 							<legend>Sert pour <small>(papier : rien de coché = les formats sans papier attitré)</small></legend>
@@ -118,6 +130,30 @@
 {/if}
 
 <div class="grid2">
+	{#if data.shopping.groups.length}
+		<section class="card stack shopping">
+			<span class="eyebrow">À racheter</span>
+			<p class="muted" style="margin: 0">
+				De quoi repasser au-dessus des seuils{data.next?.list ? ` et emporter ce qu’il faut à ${data.next.name}` : ''}, au lot entier.
+			</p>
+			{#each data.shopping.groups as g (g.supplier)}
+				<div>
+					<strong>{g.supplier ?? 'Fournisseur non renseigné'}</strong>
+					<ul class="pack">
+						{#each g.items as i (i.id)}
+							<li>
+								<span>{#if i.url}<a href={i.url} target="_blank" rel="noopener noreferrer">{i.name}</a>{:else}{i.name}{/if}</span>
+								<strong>{i.packSize > 1 ? `${i.packs} × ${i.packSize}` : i.quantity}</strong>
+								<em>{i.cents === null ? '—' : euros(i.cents)}</em>
+							</li>
+						{/each}
+					</ul>
+				</div>
+			{/each}
+			<p style="margin: 0">Total : <strong>{euros(data.shopping.total)}</strong>{data.shopping.unpriced ? ' (sans les fournitures sans prix)' : ''}</p>
+			<button type="button" onclick={() => window.print()}>Imprimer</button>
+		</section>
+	{/if}
 	{#if data.next}
 		<section class="card stack">
 			<span class="eyebrow">À emporter · {data.next.name}</span>
@@ -172,6 +208,11 @@
 		<div class="row">
 			<label style="flex: 1; min-width: 140px">Prix d’achat (€) <input name="pack_price" inputmode="decimal" placeholder="ex. 12,90" /></label>
 			<label style="flex: 1; min-width: 140px">pour (quantité) <input name="pack_size" type="number" min="1" value="1" /></label>
+			<label style="flex: 1; min-width: 140px">Racheter sous <input name="reorder_at" type="number" min="0" placeholder="pas de seuil" /></label>
+		</div>
+		<div class="row">
+			<label style="flex: 1; min-width: 160px">Fournisseur <input name="supplier" placeholder="ex. Badge Maker" /></label>
+			<label style="flex: 2; min-width: 200px">Lien de commande <input name="url" type="url" placeholder="https://…" /></label>
 		</div>
 		<fieldset>
 			<legend>Sert pour <small>(papier : rien de coché = les formats sans papier attitré)</small></legend>

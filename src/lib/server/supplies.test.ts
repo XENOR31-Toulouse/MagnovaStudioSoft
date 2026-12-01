@@ -169,4 +169,20 @@ describe('fournitures', () => {
 		run('UPDATE products SET cost_cents = 60 WHERE id = ?', productId);
 		expect(eventMargin(eventId).material).toBe(60 * m.pieces);
 	});
+
+	it('fait la liste de courses : seuil de réassort et prochain événement, au lot entier', () => {
+		const { id } = run(
+			"INSERT INTO supplies (name, per, stock, pack_cents, pack_size, supplier, reorder_at) VALUES ('Film 50 mm', 'piece', 30, 990, 100, 'Badge Maker', 50)"
+		);
+		const list = supplies.shoppingList(null);
+		const film = list.groups.find((g) => g.supplier === 'Badge Maker')!.items.find((i) => i.id === id)!;
+		expect(film).toMatchObject({ packs: 1, quantity: 100, cents: 990, forEvent: false });
+		expect(supplies.supplyStatus().find((s) => s.id === id)!.reorder).toBe(true);
+		// Le prochain événement en demande 260 : 3 lots pour passer de 30 à 330.
+		const pack = { from: { id: 0, name: '', date: '' }, items: [{ id, name: 'Film 50 mm', used: 237, need: 260, stock: 30, missing: 230 }] };
+		expect(supplies.shoppingList(pack).groups.flatMap((g) => g.items).find((i) => i.id === id)).toMatchObject({ packs: 3, forEvent: true });
+		supplies.restock(id, 100);
+		expect(supplies.shoppingList(null).groups.flatMap((g) => g.items).some((i) => i.id === id)).toBe(false);
+		run('DELETE FROM supplies WHERE id = ?', id);
+	});
 });
