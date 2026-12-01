@@ -6,7 +6,7 @@ import { expect, it } from 'vitest';
 
 it('remplace SumUp par la carte (Stripe) dans une base existante, sans perdre les commandes', async () => {
 	const dir = mkdtempSync(path.join(os.tmpdir(), 'magnova-migr3-'));
-	// Base d'avant Stripe (v2) : « sumup » dans les commandes et les moyens de paiement des événements.
+	// Base d'avant Stripe : « sumup » dans les commandes et les moyens de paiement des événements.
 	const old = new DatabaseSync(path.join(dir, 'magnova.db'));
 	old.exec(`
 		CREATE TABLE events (id INTEGER PRIMARY KEY, name TEXT NOT NULL, date TEXT NOT NULL, code TEXT NOT NULL UNIQUE,
@@ -23,8 +23,7 @@ it('remplace SumUp par la carte (Stripe) dans une base existante, sans perdre le
 		INSERT INTO events (name, date, code, created_at) VALUES ('Marché', '2026-12-05', 'abc', 0);
 		INSERT INTO orders (event_id, number, token, first_name, total_cents, status, payment_method, created_at)
 			VALUES (1, 1, 't1', 'Léa', 500, 'paid', 'sumup', 0), (1, 2, 't2', 'Tom', 300, 'paid', 'cash', 0);
-		INSERT INTO order_items (order_id, product_id, image, copies) VALUES (1, 1, 'a.jpg', 1);
-		PRAGMA user_version = 2;`);
+		INSERT INTO order_items (order_id, product_id, image, copies) VALUES (1, 1, 'a.jpg', 1);`);
 	old.close();
 
 	process.env.DATA_DIR = dir;
@@ -42,5 +41,5 @@ it('remplace SumUp par la carte (Stripe) dans une base existante, sans perdre le
 	expect(all<{ table: string }>('PRAGMA foreign_key_list(order_items)')[0].table).toBe('orders');
 	run('DELETE FROM orders WHERE number = 1');
 	expect(all('SELECT * FROM order_items')).toHaveLength(0);
-	expect(all<{ user_version: number }>('PRAGMA user_version')[0].user_version).toBe(3);
+	expect(all<{ user_version: number }>('PRAGMA user_version')[0].user_version).toBe(6);
 });

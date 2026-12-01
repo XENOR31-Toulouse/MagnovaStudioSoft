@@ -239,18 +239,42 @@ function migrate(d: DatabaseSync) {
 		d.exec('PRAGMA user_version = 2');
 	}
 	if (user_version < 3) {
-		// v3 : SumUp remplacé par Stripe. « sumup » (carte au stand) devient « card » ; « stripe » = payé en ligne.
+		// v3 : badges et décapsuleurs, désactivés. Une base neuve les reçoit avec les magnets (seed).
+		const n = d.prepare('SELECT COUNT(*) AS n FROM products').get() as { n: number };
+		if (n.n > 0) addFormats(d, OTHER_FORMATS);
+		d.exec('PRAGMA user_version = 3');
+	}
+	if (user_version < 4) {
+		// v4 : tailles d'impression des gabarits Canva. Seuls les produits jamais retouchés dans Produits changent.
+		const fix = d.prepare('UPDATE products SET width_mm = ?, height_mm = ?, bleed_mm = ? WHERE name = ? AND width_mm = ? AND height_mm = ? AND bleed_mm = 2');
+		fix.run(50, 50, 0.1, 'Magnet carré 50 × 50', 50, 50);
+		fix.run(78.2, 52.3, 2, 'Magnet rectangle 78 × 53', 78, 53);
+		fix.run(45, 45, 4.5, 'Magnet rond 45 mm', 45, 45);
+		fix.run(45, 45, 4.5, 'Badge rond 45 mm', 45, 45);
+		d.exec('PRAGMA user_version = 4');
+	}
+	if (user_version < 5) {
+		// v5 : magnet calendrier (photo dans un modèle imprimé) et mois choisi pour chaque photo.
+		const cols = (t: string) => (d.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
+		if (!cols('products').includes('template')) d.exec(`ALTER TABLE products ADD COLUMN template TEXT CHECK (template IN ('calendar'))`);
+		if (!cols('order_items').includes('month')) d.exec('ALTER TABLE order_items ADD COLUMN month TEXT');
+		const n = d.prepare('SELECT COUNT(*) AS n FROM products').get() as { n: number };
+		if (n.n > 0) addFormats(d, CALENDAR_FORMATS);
+		d.exec('PRAGMA user_version = 5');
+	}
+	if (user_version < 6) {
+		// v6 : SumUp remplacé par Stripe. « sumup » (carte au stand) devient « card » ; « stripe » = payé en ligne.
 		const { sql } = d.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'orders'").get() as { sql: string };
 		if (sql.includes("'sumup'")) {
 			// Les anciennes lignes « sumup » sont copiées telles quelles puis renommées : CHECK suspendu le temps de la copie.
 			d.exec('PRAGMA foreign_keys = OFF; PRAGMA ignore_check_constraints = ON');
 			try {
 				d.exec(`BEGIN;
-					${sql.replace(/CREATE TABLE "?orders"?/, 'CREATE TABLE orders_v3').replace("'sumup'", "'card'")};
-					INSERT INTO orders_v3 SELECT * FROM orders;
-					UPDATE orders_v3 SET payment_method = 'card' WHERE payment_method = 'sumup';
+					${sql.replace(/CREATE TABLE "?orders"?/, 'CREATE TABLE orders_v6').replace("'sumup'", "'card'")};
+					INSERT INTO orders_v6 SELECT * FROM orders;
+					UPDATE orders_v6 SET payment_method = 'card' WHERE payment_method = 'sumup';
 					DROP TABLE orders;
-					ALTER TABLE orders_v3 RENAME TO orders;
+					ALTER TABLE orders_v6 RENAME TO orders;
 					CREATE INDEX IF NOT EXISTS orders_event ON orders(event_id, status);
 					COMMIT;`);
 			} catch (e) {
@@ -261,37 +285,76 @@ function migrate(d: DatabaseSync) {
 			}
 		}
 		d.exec("UPDATE events SET payment_methods = replace(payment_methods, 'sumup', 'card')");
-		d.exec('PRAGMA user_version = 3');
+		d.exec('PRAGMA user_version = 6');
 	}
 }
 
-/**
- * Les formats de l'atelier (magnovastudio.fr), créés au premier lancement.
- * Fond perdu (2 mm) et prix sont provisoires : à ajuster dans Produits selon chaque presse.
- */
-export const DEFAULT_FORMATS: {
+type Format = {
 	name: string;
 	w: number;
 	h: number;
 	shape: 'square' | 'rect' | 'round' | 'heart';
+	/** Fond perdu en mm, 2 par défaut. Taille imprimée = w (ou h) + 2 × bleed. */
+	bleed?: number;
+	kind?: 'magnet' | 'badge' | 'keychain' | 'opener';
+	template?: 'calendar';
+	active?: boolean;
 	packs: [quantity: number, cents: number][];
-}[] = [
-	{ name: 'Magnet carré 50 × 50', w: 50, h: 50, shape: 'square', packs: [[1, 300], [2, 500], [5, 1100]] },
-	{ name: 'Magnet rectangle 78 × 53', w: 78, h: 53, shape: 'rect', packs: [[1, 400], [2, 700]] },
+};
+
+/**
+ * Les formats de l'atelier (magnovastudio.fr), créés au premier lancement.
+ * Carré, rectangle et rond 45 suivent les gabarits Canva de l'atelier (taille imprimée = w + 2 × fond perdu) :
+ * carré 50,2 mm, rectangle 82,2 × 56,3 mm, rond 45 mm découpé à 54 mm. Les autres : fond perdu de 2 mm provisoire.
+ */
+export const DEFAULT_FORMATS: Format[] = [
+	{ name: 'Magnet carré 50 × 50', w: 50, h: 50, bleed: 0.1, shape: 'square', packs: [[1, 300], [2, 500], [5, 1100]] },
+	{ name: 'Magnet rectangle 78 × 53', w: 78.2, h: 52.3, bleed: 2, shape: 'rect', packs: [[1, 400], [2, 700]] },
 	{ name: 'Magnet cœur 57 × 53', w: 57, h: 53, shape: 'heart', packs: [[1, 400], [2, 700]] },
 	{ name: 'Magnet rond 25 mm', w: 25, h: 25, shape: 'round', packs: [[1, 200], [3, 500]] },
 	{ name: 'Magnet rond 32 mm', w: 32, h: 32, shape: 'round', packs: [[1, 250], [2, 400]] },
-	{ name: 'Magnet rond 45 mm', w: 45, h: 45, shape: 'round', packs: [[1, 300], [2, 500]] },
+	{ name: 'Magnet rond 45 mm', w: 45, h: 45, bleed: 4.5, shape: 'round', packs: [[1, 300], [2, 500]] },
 	{ name: 'Magnet rond 58 mm', w: 58, h: 58, shape: 'round', packs: [[1, 350], [2, 600]] }
 ];
+
+/**
+ * Badges et décapsuleurs du site, créés désactivés (invisibles des clients) aux prix des magnets de même taille :
+ * vérifier prix et fond perdu dans Produits, puis cocher « Actif ». Format des porte-clés encore inconnu.
+ */
+export const OTHER_FORMATS: Format[] = [
+	{ name: 'Badge cœur 57 × 53', w: 57, h: 53, shape: 'heart', kind: 'badge', active: false, packs: [[1, 400], [2, 700]] },
+	{ name: 'Badge rond 25 mm', w: 25, h: 25, shape: 'round', kind: 'badge', active: false, packs: [[1, 200], [3, 500]] },
+	{ name: 'Badge rond 32 mm', w: 32, h: 32, shape: 'round', kind: 'badge', active: false, packs: [[1, 250], [2, 400]] },
+	{ name: 'Badge rond 45 mm', w: 45, h: 45, bleed: 4.5, shape: 'round', kind: 'badge', active: false, packs: [[1, 300], [2, 500]] },
+	{ name: 'Badge rond 58 mm', w: 58, h: 58, shape: 'round', kind: 'badge', active: false, packs: [[1, 350], [2, 600]] },
+	{ name: 'Décapsuleur rond 25 mm', w: 25, h: 25, shape: 'round', kind: 'opener', active: false, packs: [[1, 200], [3, 500]] },
+	{ name: 'Décapsuleur rond 32 mm', w: 32, h: 32, shape: 'round', kind: 'opener', active: false, packs: [[1, 250], [2, 400]] },
+	{ name: 'Décapsuleur rond 58 mm', w: 58, h: 58, shape: 'round', kind: 'opener', active: false, packs: [[1, 350], [2, 600]] }
+];
+
+/**
+ * Magnet calendrier (octogone du gabarit Canva, 12 par planche) : le client choisit le mois de chaque photo.
+ * Créé désactivé, prix provisoires : à vérifier dans Produits avant de cocher « Actif ».
+ */
+export const CALENDAR_FORMATS: Format[] = [
+	{ name: 'Magnet calendrier', w: 65.55, h: 65.91, bleed: 0, shape: 'square', template: 'calendar', active: false, packs: [[1, 500], [12, 4500]] }
+];
+
+/** Ajoute les formats dont le nom n'existe pas encore (jamais de doublon, rien de modifié). */
+function addFormats(d: DatabaseSync, list: Format[]) {
+	const exists = d.prepare('SELECT 1 FROM products WHERE name = ?');
+	const addProduct = d.prepare('INSERT INTO products (name, width_mm, height_mm, bleed_mm, shape, kind, active) VALUES (?, ?, ?, ?, ?, ?, ?)');
+	const addPack = d.prepare('INSERT INTO product_packs (product_id, quantity, price_cents) VALUES (?, ?, ?)');
+	for (const f of list) {
+		if (exists.get(f.name)) continue;
+		const id = addProduct.run(f.name, f.w, f.h, f.bleed ?? 2, f.shape, f.kind ?? 'magnet', f.active === false ? 0 : 1).lastInsertRowid;
+		for (const [q, c] of f.packs) addPack.run(id, q, c);
+		if (f.template) d.prepare('UPDATE products SET template = ? WHERE id = ?').run(f.template, id);
+	}
+}
 
 function seed(d: DatabaseSync) {
 	const n = d.prepare('SELECT COUNT(*) AS n FROM products').get() as { n: number };
 	if (n.n > 0) return;
-	const addProduct = d.prepare('INSERT INTO products (name, width_mm, height_mm, bleed_mm, shape) VALUES (?, ?, ?, 2, ?)');
-	const addPack = d.prepare('INSERT INTO product_packs (product_id, quantity, price_cents) VALUES (?, ?, ?)');
-	for (const f of DEFAULT_FORMATS) {
-		const id = addProduct.run(f.name, f.w, f.h, f.shape).lastInsertRowid;
-		for (const [q, c] of f.packs) addPack.run(id, q, c);
-	}
+	addFormats(d, [...DEFAULT_FORMATS, ...OTHER_FORMATS, ...CALENDAR_FORMATS]);
 }

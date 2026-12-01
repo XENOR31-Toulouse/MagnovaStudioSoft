@@ -2,13 +2,21 @@
 // Méthode « par rangées » (FFDH) : du plus haut au plus bas, chaque case va dans la première
 // rangée qui a la hauteur et la place ; sinon on ouvre une rangée en dessous.
 
-import { A4, type Format, type SheetSettings } from './layout';
+import { CAL } from './calendar';
+import { A4, type Format, type SheetSettings, type Template } from './layout';
 
-export type Box = { w: number; h: number };
+/** Les octogones calendrier se touchent presque, comme sur le gabarit : 12 par planche au lieu de 8. */
+const CALENDAR_GAP = 0.5;
+
+/** gap : écart voulu autour de la case (sinon l'espacement des réglages) ; le plus grand des deux voisins l'emporte. */
+export type Box = { w: number; h: number; gap?: number };
 export type Placed<T> = T & { x: number; y: number };
 
 /** Taille d'une case : le magnet fini plus son fond perdu tout autour, en mm. */
-export const cellOf = (f: Format): Box => ({ w: f.width_mm + 2 * f.bleed_mm, h: f.height_mm + 2 * f.bleed_mm });
+export const cellOf = (f: Format & { template?: Template | null }): Box =>
+	f.template === 'calendar'
+		? { w: CAL.w, h: CAL.h, gap: CALENDAR_GAP }
+		: { w: f.width_mm + 2 * f.bleed_mm, h: f.height_mm + 2 * f.bleed_mm };
 
 const usable = (s: SheetSettings) => ({ w: A4.w - 2 * s.margin_mm, h: A4.h - 2 * s.margin_mm });
 
@@ -21,22 +29,28 @@ export function packSheet<T extends Box>(boxes: T[], s: SheetSettings): Placed<T
 	const order = boxes
 		.map((b, i) => ({ b, i }))
 		.sort((p, q) => q.b.h - p.b.h || q.b.w - p.b.w || p.i - q.i);
-	const shelves: { y: number; h: number; x: number }[] = [];
+	const shelves: { y: number; h: number; x: number; gap: number }[] = [];
 	const out: Placed<T>[] = new Array(boxes.length);
 	const eps = 1e-9;
 
+	const gapOf = (b: Box) => b.gap ?? s.spacing_mm;
+	// x : où poser la prochaine case, écart compris (le plus grand de la case précédente et de la nouvelle).
+	const nextX = (sh: (typeof shelves)[number], b: Box) => (sh.x === 0 ? 0 : sh.x + Math.max(sh.gap, gapOf(b)));
+
 	for (const { b, i } of order) {
 		if (b.w > area.w + eps || b.h > area.h + eps) return null;
-		let shelf = shelves.find((sh) => b.h <= sh.h + eps && sh.x + b.w <= area.w + eps);
+		let shelf = shelves.find((sh) => b.h <= sh.h + eps && nextX(sh, b) + b.w <= area.w + eps);
 		if (!shelf) {
 			const last = shelves.at(-1);
-			const y = last ? last.y + last.h + s.spacing_mm : 0;
+			const y = last ? last.y + last.h + Math.max(last.gap, gapOf(b)) : 0;
 			if (y + b.h > area.h + eps) return null;
-			shelf = { y, h: b.h, x: 0 };
+			shelf = { y, h: b.h, x: 0, gap: 0 };
 			shelves.push(shelf);
 		}
-		out[i] = { ...b, x: s.margin_mm + shelf.x, y: s.margin_mm + shelf.y };
-		shelf.x += b.w + s.spacing_mm;
+		const x = nextX(shelf, b);
+		out[i] = { ...b, x: s.margin_mm + x, y: s.margin_mm + shelf.y };
+		shelf.x = x + b.w;
+		shelf.gap = Math.max(shelf.gap, gapOf(b));
 	}
 	return out;
 }

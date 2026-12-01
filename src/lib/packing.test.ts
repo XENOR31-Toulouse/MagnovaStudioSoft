@@ -29,6 +29,17 @@ function valid(placed: Placed<Box>[]) {
 }
 
 describe('packSheet', () => {
+	it('range 12 magnets calendrier par planche (octogones presque jointifs), pas 13', () => {
+		const cal = cellOf({ width_mm: 65.55, height_mm: 65.91, bleed_mm: 0, template: 'calendar' });
+		const placed = packSheet(Array(12).fill(cal), S)!;
+		expect(placed).toHaveLength(12);
+		for (const p of placed) expect(p.x + p.w).toBeLessThanOrEqual(A4.w - S.margin_mm + 1e-9);
+		expect(packSheet(Array(13).fill(cal), S)).toBeNull();
+		// Avec d'autres formats, l'espacement normal est gardé autour d'eux.
+		const [a, b] = packSheet([cal, carre], S)!;
+		expect(b.x - (a.x + a.w)).toBeGreaterThanOrEqual(S.spacing_mm - 1e-9);
+	});
+
 	it('range 15 carrés 50 mm comme la grille du dossier, pas un de plus', () => {
 		const placed = packSheet(Array(15).fill(carre), S)!;
 		valid(placed);

@@ -1,3 +1,5 @@
+import type { Template } from './layout';
+
 export type Shape = 'square' | 'round' | 'rect' | 'heart';
 
 export const SHAPE_LABEL: Record<Shape, string> = { square: 'Carré', rect: 'Rectangle', round: 'Rond', heart: 'Cœur' };
@@ -14,8 +16,9 @@ export const KIND_LABEL: Record<Kind, { one: string; many: string }> = {
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 /** « 1 badge », « 3 magnets ». */
 export const units = (n: number, kind: Kind) => `${n} ${n > 1 ? KIND_LABEL[kind].many : KIND_LABEL[kind].one}`;
-/** « Badge rond », « Porte-clés cœur ». */
-export const productTitle = (p: { kind: Kind; shape: Shape }) => `${cap(KIND_LABEL[p.kind].one)} ${SHAPE_LABEL[p.shape].toLowerCase()}`;
+/** « Badge rond », « Porte-clés cœur », « Magnet calendrier ». */
+export const productTitle = (p: { kind: Kind; shape: Shape; template?: Template | null }) =>
+	`${cap(KIND_LABEL[p.kind].one)} ${p.template === 'calendar' ? 'calendrier' : SHAPE_LABEL[p.shape].toLowerCase()}`;
 /** « 2 magnets · 1 badge » : le contenu d'une commande, type par type. */
 export function unitsSummary(items: { kind: Kind; copies: number }[]) {
 	const n = new Map<Kind, number>();
@@ -43,6 +46,7 @@ export type Product = {
 	bleed_mm: number;
 	shape: Shape;
 	kind: Kind;
+	template: Template | null;
 	active: number;
 	/** Coût matière d'une pièce (dos, film, papier, encre), en centimes ; null = pas renseigné. */
 	cost_cents: number | null;

@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
 import { error, json } from '@sveltejs/kit';
-import { targetPixels } from '#lib/layout.ts';
+import { photoFormat, targetPixels } from '#lib/layout.ts';
 import { eventOffer, getEventByCode } from '#lib/server/catalog.ts';
 import { uploadPath } from '#lib/server/orders.ts';
 import { rateLimit } from '#lib/server/security.ts';
@@ -26,7 +26,7 @@ export const POST: RequestHandler = async ({ params, request, getClientAddress }
 	if (!(file instanceof File) || file.size === 0) error(400, 'Photo manquante.');
 	if (file.size > MAX_BYTES) error(413, 'Photo trop lourde.');
 
-	const { w, h } = targetPixels(product);
+	const { w, h } = targetPixels(photoFormat(product));
 	const id = randomUUID();
 	const dest = uploadPath(event.id, product.id, id);
 	await mkdir(path.dirname(dest), { recursive: true });

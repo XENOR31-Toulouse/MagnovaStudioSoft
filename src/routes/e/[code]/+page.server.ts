@@ -1,5 +1,6 @@
 import { error } from '@sveltejs/kit';
-import { targetPixels } from '#lib/layout.ts';
+import { calendarYear } from '#lib/calendar.ts';
+import { photoFormat, targetPixels } from '#lib/layout.ts';
 import { eventOffer, getEventByCode } from '#lib/server/catalog.ts';
 import { waitEstimate } from '#lib/server/progress.ts';
 import { hasSession } from '#lib/server/security.ts';
@@ -23,10 +24,11 @@ export const load: PageServerLoad = ({ params, url, cookies }) => {
 			offeredExtra: !!event.offered_extra,
 			caption: event.caption,
 			preorder: event.status === 'draft' && !!event.preorder,
-			opensAt: event.opens_at
+			opensAt: event.opens_at,
+			calendarYear: calendarYear(event.date)
 		},
 		waitMin: event.status === 'open' ? waitEstimate(event.id) : null,
-		products: eventOffer(event.id).map((p) => ({ ...p, target: targetPixels(p) })),
+		products: eventOffer(event.id).map((p) => ({ ...p, target: targetPixels(photoFormat(p)) })),
 		// Commande au stand : ouverte depuis le Direct, sur la tablette connectée à l'espace pro.
 		stand: url.searchParams.has('stand') && hasSession(cookies) ? { eventId: event.id } : null
 	};

@@ -1,5 +1,5 @@
 import { error, fail } from '@sveltejs/kit';
-import { A4 } from '#lib/layout.ts';
+import { A4, type Template } from '#lib/layout.ts';
 import { all, get } from '#lib/server/db.ts';
 import { OrderError, assemblePiece, redoPiece, undoRedo } from '#lib/server/orders.ts';
 import { signedMediaUrl } from '#lib/server/security.ts';
@@ -22,6 +22,8 @@ type Row = {
 	width_mm: number;
 	height_mm: number;
 	bleed_mm: number;
+	template: Template | null;
+	month: string | null;
 	assembled_at: number | null;
 	failed_at: number | null;
 	fail_reason: FailReason | null;
@@ -34,7 +36,7 @@ export const load: PageServerLoad = ({ params, depends }) => {
 	if (!sheet) error(404, 'Planche introuvable');
 	const rows = all<Row>(
 		`SELECT ss.position, ss.order_item_id, oi.image, o.number, o.first_name, o.id AS order_id, o.status AS order_status,
-		        p.name, p.kind, p.shape, p.width_mm, p.height_mm, p.bleed_mm,
+		        p.name, p.kind, p.shape, p.width_mm, p.height_mm, p.bleed_mm, p.template, oi.month,
 		        ss.assembled_at, ss.failed_at, ss.fail_reason, ss.remake
 		 FROM sheet_slots ss
 		 JOIN order_items oi ON oi.id = ss.order_item_id

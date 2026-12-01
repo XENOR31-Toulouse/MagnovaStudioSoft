@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { MONTH_RE } from '#lib/calendar.ts';
 import { cellOf, packSheet, type Box } from '#lib/packing.ts';
 import { bestPrice } from '#lib/pricing.ts';
 import { FAIL_REASONS, takesOrders, type EventRow, type FailReason, type Order, type PaymentMethod, type Product, type Sheet } from '#lib/types.ts';
@@ -29,7 +30,8 @@ export type NewOrder = {
 	source?: 'stand' | null;
 	/** Identifiant de l'invité (son téléphone), pour le quota de pièces offertes. */
 	guest?: string | null;
-	items: { upload: string; productId: number; copies: number }[];
+	/** month : « 2027-01 », obligatoire pour un magnet calendrier. */
+	items: { upload: string; productId: number; copies: number; month?: string | null }[];
 };
 
 /** Calcule le total à partir des packs de l'événement ; c'est toujours le serveur qui fixe le prix. */
@@ -62,6 +64,11 @@ export function createOrder(event: EventRow, input: NewOrder) {
 		if (!fs.existsSync(uploadPath(event.id, it.productId, it.upload)))
 			throw new OrderError('Une photo est introuvable, renvoie-la.');
 	}
+	const offer = eventOffer(event.id);
+	for (const it of input.items) {
+		const calendar = offer.find((p) => p.id === it.productId)?.template === 'calendar';
+		if (calendar ? !MONTH_RE.test(it.month ?? '') : it.month) throw new OrderError('Mois du calendrier invalide.');
+	}
 	const total = priceItems(event.id, input.items);
 	const guest = input.guest && /^[\w-]{8,64}$/.test(input.guest) ? input.guest : null;
 	const order = tx(() => {
@@ -86,11 +93,12 @@ export function createOrder(event: EventRow, input: NewOrder) {
 		);
 		for (const it of input.items)
 			run(
-				'INSERT INTO order_items (order_id, product_id, image, copies) VALUES (?, ?, ?, ?)',
+				'INSERT INTO order_items (order_id, product_id, image, copies, month) VALUES (?, ?, ?, ?, ?)',
 				id,
 				it.productId,
 				toRel(uploadPath(event.id, it.productId, it.upload)),
-				it.copies
+				it.copies,
+				it.month ?? null
 			);
 		return { id, number: n, token, due: total - gift.cents, offered: gift.cents };
 	});
@@ -196,8 +204,8 @@ export function deliverOrder(orderId: number) {
 type SlotBox = Box & { itemId: number };
 
 const itemBoxes = (where: string, id: number) =>
-	all<{ id: number; copies: number; product_id: number } & Pick<Product, 'name' | 'width_mm' | 'height_mm' | 'bleed_mm'>>(
-		`SELECT oi.id, oi.copies, oi.product_id, p.name, p.width_mm, p.height_mm, p.bleed_mm
+	all<{ id: number; copies: number; product_id: number } & Pick<Product, 'name' | 'width_mm' | 'height_mm' | 'bleed_mm' | 'template'>>(
+		`SELECT oi.id, oi.copies, oi.product_id, p.name, p.width_mm, p.height_mm, p.bleed_mm, p.template
 		 FROM order_items oi JOIN products p ON p.id = oi.product_id WHERE ${where} ORDER BY oi.id`,
 		id
 	);
