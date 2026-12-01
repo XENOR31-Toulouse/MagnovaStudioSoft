@@ -1,7 +1,7 @@
 // Fournitures de montage (dos aimantés, épingles, anneaux, papier…) : le stock baisse tout seul
 // quand une planche sort de l'imprimante, et un format dont une fourniture est à 0 n'est plus proposé.
 import { sheetLayout } from '#lib/layout.ts';
-import { KIND_LABEL, type Kind } from '#lib/types.ts';
+import { KIND_LABEL, type FailReason, type Kind } from '#lib/types.ts';
 import { all, get, run, tx } from './db';
 import { getSetting, getSettings } from './settings';
 
@@ -100,10 +100,40 @@ export function consumeSheet(sheetId: number, eventId: number, now = Date.now(),
 	for (const { supply_id, n } of [...perPiece, ...perSheet]) move(supply_id, -n, now, eventId, sheetId);
 }
 
-function move(supplyId: number, delta: number, at: number, eventId: number | null, sheetId: number | null) {
-	run('INSERT INTO supply_moves (supply_id, delta, at, event_id, sheet_id) VALUES (?, ?, ?, ?, ?)', supplyId, delta, at, eventId, sheetId);
+function move(supplyId: number, delta: number, at: number, eventId: number | null, sheetId: number | null, reason: string | null = null) {
+	run('INSERT INTO supply_moves (supply_id, delta, at, event_id, sheet_id, reason) VALUES (?, ?, ?, ?, ?, ?)', supplyId, delta, at, eventId, sheetId, reason);
 	// Stock pas encore compté (NULL) : on garde l'historique sans rien inventer.
 	run('UPDATE supplies SET stock = MAX(0, stock + ?) WHERE id = ? AND stock IS NOT NULL', delta, supplyId);
+}
+
+/**
+ * Une pièce ratée a-t-elle gâché sa fourniture ? Oui si elle était montée, ou si le défaut vient du montage
+ * (bulle, coupe, autre). Non pour un défaut vu sur le tirage (couleur, photo) avant de la monter.
+ */
+export const wastesSupply = (reason: FailReason, assembled: boolean) => assembled || !['color', 'photo'].includes(reason);
+
+/**
+ * Pièce ratée sans être montée : son dos (et le reste « par pièce ») revient en stock, puisque
+ * la pièce refaite en reprendra un. sign = -1 annule ce retour (« à refaire » annulé).
+ */
+export function returnPiece(productId: number, eventId: number, sheetId: number, sign: 1 | -1 = 1, now = Date.now()) {
+	const ids = all<{ id: number }>(
+		"SELECT s.id FROM product_supplies ps JOIN supplies s ON s.id = ps.supply_id AND s.per = 'piece' WHERE ps.product_id = ?",
+		productId
+	);
+	for (const { id } of ids) move(id, sign, now, eventId, sheetId, 'return');
+}
+
+/** Part des pièces sorties dont la fourniture a été gâchée au montage, par fourniture « par pièce ». */
+export function breakageBySupply() {
+	const rows = all<{ supply_id: number; lost: number; n: number }>(
+		`SELECT ps.supply_id, SUM(ss.failed_at IS NOT NULL AND COALESCE(ss.wasted, 1) = 1) AS lost, COUNT(*) AS n
+		 FROM sheet_slots ss JOIN sheets sh ON sh.id = ss.sheet_id AND sh.status = 'printed'
+		 JOIN order_items oi ON oi.id = ss.order_item_id
+		 JOIN product_supplies ps ON ps.product_id = oi.product_id
+		 JOIN supplies s ON s.id = ps.supply_id AND s.per = 'piece' GROUP BY ps.supply_id`
+	);
+	return new Map(rows.map((r) => [r.supply_id, { lost: r.lost, pieces: r.n, rate: r.n ? r.lost / r.n : 0 }]));
 }
 
 /** « J'en ai rajouté » (ou retiré, avec un nombre négatif). */
@@ -203,6 +233,7 @@ export function supplyStatus(now = Date.now()) {
 	);
 	const alert = alertMinutes();
 	const reservedMap = reservedBySupply(now);
+	const breakage = breakageBySupply();
 	return supplies.map((s) => {
 		const u = used.find((x) => x.supply_id === s.id);
 		const reserved = reservedMap.get(s.id) ?? 0;
@@ -221,6 +252,7 @@ export function supplyStatus(now = Date.now()) {
 			reserved,
 			available,
 			unitCents: unitCents(s),
+			breakage: breakage.get(s.id) ?? null,
 			perHour: Math.round(perHour * 10) / 10,
 			hoursLeft,
 			out,
@@ -238,7 +270,8 @@ const REFS = 3;
 
 /**
  * À emporter pour un événement : la consommation moyenne des événements de référence, plus 10 % de marge,
- * et jamais moins que les précommandes déjà reçues (plus la même marge).
+ * et jamais moins que les précommandes déjà reçues, plus la même marge et la casse habituelle
+ * (la moyenne passée, elle, compte déjà les pièces refaites).
  */
 export function packingList(eventId: number) {
 	const ev = get<{ name: string; date: string }>('SELECT name, date FROM events WHERE id = ?', eventId);
@@ -267,11 +300,12 @@ export function packingList(eventId: number) {
 		eventId
 	);
 	const supplies = all<{ id: number; name: string; stock: number | null }>('SELECT id, name, stock FROM supplies ORDER BY name');
+	const breakage = breakageBySupply();
 	const items = supplies.flatMap((s) => {
 		const avg = (used.find((u) => u.id === s.id)?.n ?? 0) / Math.max(1, refs.length);
 		const preorders = pre.find((p) => p.id === s.id)?.n ?? 0;
 		if (avg <= 0 && preorders <= 0) return [];
-		const need = Math.ceil(Math.max(avg, preorders) * 1.1);
+		const need = Math.ceil(Math.max(avg * 1.1, preorders * (1.1 + (breakage.get(s.id)?.rate ?? 0))));
 		return [
 			{
 				id: s.id,

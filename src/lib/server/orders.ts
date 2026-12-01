@@ -11,7 +11,7 @@ import { eventOffer, getEvent } from './catalog';
 import { eventDir, toAbs, toRel } from './files';
 import { notify } from './bus';
 import { purgeDrops } from './drops';
-import { consumeSheet, shortage } from './supplies';
+import { consumeSheet, returnPiece, shortage, wastesSupply } from './supplies';
 import { sheetPdf } from './pdf';
 import { layoutSlots, sheetSlots, sheetSummary } from './sheets';
 import { getSettings } from './settings';
@@ -393,6 +393,7 @@ type PieceRow = {
 	order_item_id: number;
 	assembled_at: number | null;
 	failed_at: number | null;
+	wasted: number | null;
 	sheet_status: string;
 	event_id: number;
 	order_status: string;
@@ -431,9 +432,18 @@ export async function redoPiece(sheetId: number, position: number, reason: FailR
 	if (p.failed_at) throw new OrderError('Cette pièce est déjà à refaire.');
 	if (!['printing', 'printed'].includes(p.order_status)) throw new OrderError('Commande déjà remise ou annulée.');
 	const event = getEvent(p.event_id)!;
+	const wasted = wastesSupply(reason, p.assembled_at !== null);
 	tx(() => {
-		run('UPDATE sheet_slots SET failed_at = ?, fail_reason = ?, assembled_at = NULL WHERE sheet_id = ? AND position = ?', Date.now(), reason, sheetId, position);
+		run(
+			'UPDATE sheet_slots SET failed_at = ?, fail_reason = ?, assembled_at = NULL, wasted = ? WHERE sheet_id = ? AND position = ?',
+			Date.now(),
+			reason,
+			wasted ? 1 : 0,
+			sheetId,
+			position
+		);
 		const [it] = itemBoxes('oi.id = ?', p.order_item_id);
+		if (!wasted) returnPiece(it.product_id, event.id, sheetId);
 		const touched = placeBoxes(event.id, [{ itemId: it.id, ...cellOf(it) }], it.product_id, true);
 		if (event.print_mode === 'immediate') markReady([...touched]);
 		refreshOrderStatuses(event.id);
@@ -458,7 +468,12 @@ export function undoRedo(sheetId: number, position: number) {
 		);
 		if (!spare) throw new OrderError('La pièce refaite est déjà partie à l’impression.');
 		run('DELETE FROM sheet_slots WHERE sheet_id = ? AND position = ?', spare.sheet_id, spare.position);
-		run('UPDATE sheet_slots SET failed_at = NULL, fail_reason = NULL WHERE sheet_id = ? AND position = ?', sheetId, position);
+		run('UPDATE sheet_slots SET failed_at = NULL, fail_reason = NULL, wasted = NULL WHERE sheet_id = ? AND position = ?', sheetId, position);
+		// Le dos rendu repart avec la pièce, qui redevient bonne.
+		if (p.wasted === 0) {
+			const { product_id } = get<{ product_id: number }>('SELECT product_id FROM order_items WHERE id = ?', p.order_item_id)!;
+			returnPiece(product_id, p.event_id, sheetId, -1);
+		}
 		refreshOrderStatuses(p.event_id);
 	});
 	notify({ eventId: p.event_id, kind: 'order' });

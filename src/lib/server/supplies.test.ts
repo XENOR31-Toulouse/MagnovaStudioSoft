@@ -206,4 +206,43 @@ describe('fournitures', () => {
 		list = supplies.packingList(next)!;
 		expect(list.items.find((i) => i.id === piece)).toMatchObject({ preorders: 40, need: 44 });
 	});
+
+	it('rend le dos d’une pièce ratée avant montage, et compte la casse au montage', async () => {
+		const fair = createEvent('Kermesse', '2026-12-20');
+		run("UPDATE events SET status = 'open', print_mode = 'full' WHERE id = ?", fair);
+		const piece = get<{ id: number; name: string }>(
+			'SELECT s.id, s.name FROM supplies s JOIN product_supplies ps ON ps.supply_id = s.id WHERE ps.product_id = ?',
+			productId
+		)!;
+		supplies.setStock(piece.id, 100);
+		const printAll = async () => {
+			await orders.printNow(fair);
+			for (const s of all<{ id: number }>("SELECT id FROM sheets WHERE status = 'ready'")) orders.markSheetPrintedByHand(s.id);
+		};
+		const o = await newOrder(fair, 2);
+		await orders.payOrder(o.id, 'cash');
+		await printAll();
+		expect(stock(piece.name)).toBe(98);
+		const [a, b] = all<{ sheet_id: number; position: number }>(
+			'SELECT ss.sheet_id, ss.position FROM sheet_slots ss JOIN order_items oi ON oi.id = ss.order_item_id WHERE oi.order_id = ? ORDER BY ss.position',
+			o.id
+		);
+		const before = supplies.breakageBySupply().get(piece.id)!;
+		// Couleur ratée, vue avant montage : le dos revient, la pièce refaite en reprend un.
+		await orders.redoPiece(a.sheet_id, a.position, 'color');
+		expect(stock(piece.name)).toBe(99);
+		orders.undoRedo(a.sheet_id, a.position);
+		expect(stock(piece.name)).toBe(98);
+		await orders.redoPiece(a.sheet_id, a.position, 'color');
+		await printAll();
+		expect(stock(piece.name)).toBe(98);
+		// Montée puis ratée : le dos est perdu, c'est de la casse.
+		orders.assemblePiece(b.sheet_id, b.position, true);
+		await orders.redoPiece(b.sheet_id, b.position, 'photo');
+		await printAll();
+		expect(stock(piece.name)).toBe(97);
+		const after = supplies.breakageBySupply().get(piece.id)!;
+		expect(after.lost - before.lost).toBe(1);
+		expect(after.pieces - before.pieces).toBe(2); // les 2 pièces refaites
+	});
 });
