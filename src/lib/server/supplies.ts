@@ -20,9 +20,12 @@ const PART: Record<Kind, string> = {
 
 export const alertMinutes = () => Number(getSetting('supply_alert_min') ?? 60);
 
-/** Décompte une planche imprimée : une fourniture « par pièce » pour chaque pièce, « par planche » une fois. */
-export function consumeSheet(sheetId: number, eventId: number, now = Date.now()) {
-	const perPiece = all<{ supply_id: number; n: number }>(
+/**
+ * Décompte une planche imprimée : une fourniture « par pièce » pour chaque pièce, « par planche » une fois.
+ * Réimpression : seul le papier repart ; les dos ne servent qu'au montage, une seule fois.
+ */
+export function consumeSheet(sheetId: number, eventId: number, now = Date.now(), reprint = false) {
+	const perPiece = reprint ? [] : all<{ supply_id: number; n: number }>(
 		`SELECT ps.supply_id, COUNT(*) AS n FROM sheet_slots ss
 		 JOIN order_items oi ON oi.id = ss.order_item_id
 		 JOIN product_supplies ps ON ps.product_id = oi.product_id

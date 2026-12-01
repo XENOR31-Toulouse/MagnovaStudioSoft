@@ -365,7 +365,8 @@ export function markSheetPrinted(sheetId: number, requestedAt: number) {
 	if (s.status !== 'ready' || s.print_requested_at !== requestedAt) return true;
 	tx(() => {
 		run("UPDATE sheets SET status = 'printed', printed_at = ? WHERE id = ?", Date.now(), sheetId);
-		consumeSheet(sheetId, s.event_id);
+		// Déjà sortie une fois (printed_at rempli) : c'est une réimpression.
+		consumeSheet(sheetId, s.event_id, Date.now(), s.printed_at !== null);
 		refreshOrderStatuses(s.event_id);
 	});
 	notify({ eventId: s.event_id, kind: 'order' });
