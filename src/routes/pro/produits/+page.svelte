@@ -40,12 +40,13 @@
 					<option value="heart">Cœur</option>
 				</select>
 			</label>
-			<label class="num" title="Dos, film, papier, encre : pour la marge dans le bilan et la Saison">Coût matière (€/pièce) <input name="cost" inputmode="decimal" value={p.cost_cents === null ? '' : (p.cost_cents / 100).toFixed(2).replace('.', ',')} placeholder="ex. 0,60" /></label>
+			<label class="num" title="Dos, film, papier, encre : pour la marge dans le bilan et la Saison. Vide : calculé d'après le prix des fournitures.">Coût matière (€/pièce) <input name="cost" inputmode="decimal" value={p.cost_cents === null ? '' : (p.cost_cents / 100).toFixed(2).replace('.', ',')} placeholder={p.autoCost === null ? 'ex. 0,60' : `auto ${(p.autoCost / 100).toFixed(2).replace('.', ',')}`} /></label>
 			<label style="display: flex; align-items: center; min-height: 44px"><input type="checkbox" name="active" checked={!!p.active} />Actif</label>
 			<button class="primary">Enregistrer</button>
 		</form>
 		<p class="muted" style="margin: 0">
 			{#if p.perSheet}{p.perSheet} par planche A4{:else}<span class="error">Ce format ne tient pas sur une planche A4.</span>{/if}
+			{#if p.autoCost !== null}· d’après les fournitures : {euros(Math.round(p.autoCost))} la pièce{#if p.cost_cents !== null} (tu as saisi {euros(p.cost_cents)}){/if}{/if}
 		</p>
 		<div class="row">
 			{#each p.packs as k (k.id)}

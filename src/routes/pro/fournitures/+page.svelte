@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { euros } from '#lib/pricing.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -16,6 +17,10 @@
 	};
 	const unit = (s: S) => (s.per === 'sheet' ? 'feuille' : 'pièce');
 	const alerts = $derived(data.supplies.filter((s) => s.low));
+	const money = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
+	// Valeur du stock compté, au prix d'achat (fournitures sans prix ou pas comptées : laissées de côté).
+	const value = $derived(data.supplies.reduce((t, s) => t + (s.stock ?? 0) * (s.unitCents ?? 0), 0));
+	const unpriced = $derived(data.supplies.filter((s) => s.unitCents === null).length);
 </script>
 
 <svelte:head><title>Fournitures · Magnova pro</title></svelte:head>
@@ -60,7 +65,7 @@
 					<span class="serif">{s.stock ?? '—'}</span>
 					<small>{s.stock === null ? '' : `${unit(s)}${(s.stock ?? 0) > 1 ? 's' : ''}`}{s.reserved && s.stock !== null ? ` · ${s.reserved} promise${s.reserved > 1 ? 's' : ''}` : ''}</small>
 				</div>
-				<div class="rate"><span>{s.perHour ? `${s.perHour} / h` : '—'}</span><small>rythme</small></div>
+				<div class="rate"><span>{s.perHour ? `${s.perHour} / h` : '—'}</span><small>{s.unitCents === null ? 'rythme' : `rythme · ${money(s.unitCents)} €`}</small></div>
 				<div class="left" class:warn={s.low && !s.out} class:bad={s.out}>{lasts(s)}</div>
 				<form method="POST" action="?/restock" use:enhance class="add">
 					<input type="hidden" name="id" value={s.id} />
@@ -81,6 +86,10 @@
 								</select>
 							</label>
 							<label style="flex: 1; min-width: 140px">Stock compté <input name="stock" type="number" min="0" value={s.stock ?? ''} placeholder="à compter" /></label>
+						</div>
+						<div class="row">
+							<label style="flex: 1; min-width: 140px">Prix d’achat (€) <input name="pack_price" inputmode="decimal" value={s.pack_cents === null ? '' : money(s.pack_cents)} placeholder="ex. 12,90" /></label>
+							<label style="flex: 1; min-width: 140px">pour (quantité) <input name="pack_size" type="number" min="1" value={s.pack_size} /></label>
 						</div>
 						<fieldset>
 							<legend>Sert pour <small>(papier : rien de coché = les formats sans papier attitré)</small></legend>
@@ -129,6 +138,16 @@
 			{/if}
 		</section>
 	{/if}
+	{#if data.supplies.length}
+		<section class="card stack">
+			<span class="eyebrow">Valeur du stock</span>
+			<span class="serif big">{euros(Math.round(value))}</span>
+			<p class="muted" style="margin: 0">
+				Au prix d’achat. Le coût matière de chaque format en découle (page Produits), sauf si tu l’y as saisi à la main.
+				{#if unpriced}{unpriced} fourniture{unpriced > 1 ? 's' : ''} sans prix.{/if}
+			</p>
+		</section>
+	{/if}
 	<form method="POST" action="?/alert" use:enhance={keep} class="card stack">
 		<span class="eyebrow">Alerte</span>
 		<label>Prévenir quand il reste moins de (minutes de vente) <input name="minutes" type="number" min="0" max="600" value={data.alertMin} /></label>
@@ -149,6 +168,10 @@
 				</select>
 			</label>
 			<label style="flex: 1; min-width: 140px">Stock <input name="stock" type="number" min="0" placeholder="à compter" /></label>
+		</div>
+		<div class="row">
+			<label style="flex: 1; min-width: 140px">Prix d’achat (€) <input name="pack_price" inputmode="decimal" placeholder="ex. 12,90" /></label>
+			<label style="flex: 1; min-width: 140px">pour (quantité) <input name="pack_size" type="number" min="1" value="1" /></label>
 		</div>
 		<fieldset>
 			<legend>Sert pour <small>(papier : rien de coché = les formats sans papier attitré)</small></legend>
@@ -270,6 +293,9 @@
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
 		gap: 16px;
+	}
+	.big {
+		font: 400 1.8rem var(--serif);
 	}
 	.pack {
 		list-style: none;

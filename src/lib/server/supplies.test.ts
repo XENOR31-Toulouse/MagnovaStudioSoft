@@ -147,4 +147,26 @@ describe('fournitures', () => {
 		for (const s of all<{ id: number }>("SELECT id FROM sheets WHERE status = 'ready'")) orders.markSheetPrintedByHand(s.id);
 		expect(status()).toMatchObject({ stock: 1, reserved: 1, available: 0 });
 	});
+
+	it('calcule le coût matière d’un format d’après le prix des fournitures', async () => {
+		const { eventMargin } = await import('./stats');
+		const { sheetLayout } = await import('#lib/layout.ts');
+		const { getSettings } = await import('./settings');
+		const p = get<{ id: number; width_mm: number; height_mm: number; bleed_mm: number }>('SELECT * FROM products WHERE id = ?', productId)!;
+		const perSheet = sheetLayout(p, getSettings()).capacity;
+		const piece = get<{ id: number }>('SELECT supply_id AS id FROM product_supplies WHERE product_id = ?', productId)!;
+		const paper = get<{ id: number }>("SELECT id FROM supplies WHERE name = 'Papier photo A4'")!;
+		expect(supplies.supplyCosts().get(productId)).toBeNull(); // pas encore de prix
+		run('UPDATE supplies SET pack_cents = 1290, pack_size = 100 WHERE id = ?', piece.id); // 12,90 € les 100
+		run('UPDATE supplies SET pack_cents = 2500, pack_size = 50 WHERE id = ?', paper.id); // 25 € les 50 feuilles
+		const cost = supplies.supplyCosts().get(productId)!;
+		expect(cost).toBeCloseTo(12.9 + 50 / perSheet, 0);
+		// Le bilan s'en sert quand le coût n'est pas saisi dans Produits.
+		run('UPDATE products SET cost_cents = NULL WHERE id = ?', productId);
+		const m = eventMargin(eventId);
+		expect(m.missing.cost).toBe(false);
+		expect(m.material).toBe(Math.round(cost * m.pieces));
+		run('UPDATE products SET cost_cents = 60 WHERE id = ?', productId);
+		expect(eventMargin(eventId).material).toBe(60 * m.pieces);
+	});
 });

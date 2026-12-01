@@ -1,5 +1,6 @@
 import { fail } from '@sveltejs/kit';
 import { all, get, run, tx } from '#lib/server/db.ts';
+import { parseEuros } from '#lib/server/files.ts';
 import { setSetting } from '#lib/server/settings.ts';
 import { alertMinutes, createDefaultSupplies, packingList, restock, setStock, supplyStatus } from '#lib/server/supplies.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -25,7 +26,12 @@ function readSupply(f: FormData) {
 	const products = f.getAll('products').map(Number).filter(Number.isInteger);
 	if (!name) return 'Nom obligatoire.';
 	if (per !== 'piece' && per !== 'sheet') return 'Consommation invalide.';
-	return { name, per, products };
+	const priceRaw = String(f.get('pack_price') ?? '').trim();
+	const packCents = priceRaw ? parseEuros(priceRaw) : null;
+	if (priceRaw && packCents === null) return 'Prix d’achat invalide.';
+	const packSize = Number(f.get('pack_size') || 1);
+	if (!(Number.isInteger(packSize) && packSize >= 1 && packSize <= 100_000)) return 'Taille du lot invalide.';
+	return { name, per, products, packCents, packSize };
 }
 
 const link = (id: number, products: number[]) => {
@@ -46,7 +52,7 @@ export const actions: Actions = {
 		const stock = int(f.get('stock'));
 		if (stock !== null && !(Number.isInteger(stock) && stock >= 0)) return fail(400, { error: 'Stock invalide.' });
 		tx(() => {
-			const { id } = run('INSERT INTO supplies (name, per, stock) VALUES (?, ?, ?)', s.name, s.per, stock);
+			const { id } = run('INSERT INTO supplies (name, per, stock, pack_cents, pack_size) VALUES (?, ?, ?, ?, ?)', s.name, s.per, stock, s.packCents, s.packSize);
 			link(id, s.products);
 		});
 	},
@@ -58,7 +64,7 @@ export const actions: Actions = {
 		const stock = int(f.get('stock'));
 		try {
 			tx(() => {
-				run('UPDATE supplies SET name = ?, per = ? WHERE id = ?', s.name, s.per, id);
+				run('UPDATE supplies SET name = ?, per = ?, pack_cents = ?, pack_size = ? WHERE id = ?', s.name, s.per, s.packCents, s.packSize, id);
 				setStock(id, stock);
 				link(id, s.products);
 			});

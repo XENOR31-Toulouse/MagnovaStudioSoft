@@ -1,11 +1,53 @@
 // Fournitures de montage (dos aimantés, épingles, anneaux, papier…) : le stock baisse tout seul
 // quand une planche sort de l'imprimante, et un format dont une fourniture est à 0 n'est plus proposé.
+import { sheetLayout } from '#lib/layout.ts';
 import { KIND_LABEL, type Kind } from '#lib/types.ts';
 import { all, get, run, tx } from './db';
-import { getSetting } from './settings';
+import { getSetting, getSettings } from './settings';
 
 export type SupplyPer = 'piece' | 'sheet';
-export type Supply = { id: number; name: string; per: SupplyPer; stock: number | null };
+export type Supply = { id: number; name: string; per: SupplyPer; stock: number | null; pack_cents: number | null; pack_size: number };
+
+/** Prix d'une unité (une pièce, une feuille), en centimes non arrondis ; null si le prix n'est pas saisi. */
+export const unitCents = (s: Pick<Supply, 'pack_cents' | 'pack_size'>) => (s.pack_cents === null ? null : s.pack_cents / Math.max(1, s.pack_size));
+
+/**
+ * Coût matière d'une pièce de chaque format, d'après le prix des fournitures :
+ * ses fournitures « par pièce », plus le papier divisé par le nombre de pièces par planche.
+ * null quand une de ses fournitures n'a pas de prix (ou qu'il n'en a aucune).
+ */
+export function supplyCosts() {
+	const settings = getSettings();
+	const supplies = all<Supply>('SELECT id, name, per, stock, pack_cents, pack_size FROM supplies');
+	const links = all<{ product_id: number; supply_id: number }>('SELECT product_id, supply_id FROM product_supplies');
+	const products = all<{ id: number; width_mm: number; height_mm: number; bleed_mm: number }>('SELECT id, width_mm, height_mm, bleed_mm FROM products');
+	const linked = (s: Supply) => links.filter((l) => l.supply_id === s.id).map((l) => l.product_id);
+	// Formats qui ont leur papier attitré : le papier par défaut (lié à aucun format) ne les concerne pas.
+	const ownPaper = new Set(supplies.filter((s) => s.per === 'sheet').flatMap(linked));
+	const costs = new Map<number, number | null>();
+	for (const p of products) {
+		const perSheet = sheetLayout(p, settings).capacity;
+		const mine = supplies.filter((s) => {
+			const ids = linked(s);
+			return ids.includes(p.id) || (s.per === 'sheet' && ids.length === 0 && !ownPaper.has(p.id));
+		});
+		if (!mine.some((s) => s.per === 'piece') || !perSheet) {
+			costs.set(p.id, null);
+			continue;
+		}
+		let cents: number | null = 0;
+		for (const s of mine) {
+			const u = unitCents(s);
+			if (u === null) {
+				cents = null;
+				break;
+			}
+			cents += s.per === 'sheet' ? u / perSheet : u;
+		}
+		costs.set(p.id, cents === null ? null : Math.round(cents * 10) / 10);
+	}
+	return costs;
+}
 
 /** Fenêtre du « rythme du jour » : la consommation des 3 dernières heures. */
 const WINDOW = 3 * 3600_000;
@@ -140,7 +182,7 @@ export function shortage(items: { productId: number; copies: number }[], now = D
 
 /** État de chaque fourniture : stock, rythme récent, temps qu'elle tient encore, alerte. */
 export function supplyStatus(now = Date.now()) {
-	const supplies = all<Supply>('SELECT id, name, per, stock FROM supplies ORDER BY per DESC, name');
+	const supplies = all<Supply>('SELECT id, name, per, stock, pack_cents, pack_size FROM supplies ORDER BY per DESC, name');
 	const links = all<{ supply_id: number; product_id: number; name: string; active: number }>(
 		'SELECT ps.supply_id, p.id AS product_id, p.name, p.active FROM product_supplies ps JOIN products p ON p.id = ps.product_id ORDER BY p.id'
 	);
@@ -165,6 +207,7 @@ export function supplyStatus(now = Date.now()) {
 			products: links.filter((l) => l.supply_id === s.id).map((l) => ({ id: l.product_id, name: l.name, active: !!l.active })),
 			reserved,
 			available,
+			unitCents: unitCents(s),
 			perHour: Math.round(perHour * 10) / 10,
 			hoursLeft,
 			out,
