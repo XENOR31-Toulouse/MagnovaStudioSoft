@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -31,6 +32,24 @@
 	<label style="max-width: 300px">Suppression des photos après la fin de l’événement (jours) <input type="number" name="retention_days" min="1" max="90" value={s.retention_days} /></label>
 	<div><button class="primary">Enregistrer</button></div>
 </form>
+
+<section class="card stack" id="sauvegarde">
+	<h2>Sauvegarde</h2>
+	<p class="muted" style="margin: 0">
+		Le serveur garde une copie de la base chaque jour, mais sur lui-même : s’il est perdu, elles partent avec.
+		Télécharge une copie après chaque événement et range-la ailleurs (PC, clé USB, cloud). Elle contient les commandes,
+		les prénoms et emails des clients, les réglages et les fournitures (pas les photos, qui sont temporaires).
+	</p>
+	<p style="margin: 0">
+		{#if data.lastBackup}
+			Dernière copie téléchargée le
+			{new Date(data.lastBackup).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' })}.
+		{:else}
+			<strong>Aucune copie téléchargée pour l’instant.</strong>
+		{/if}
+	</p>
+	<div><a class="btn primary" href="/pro/sauvegarde.db" download onclick={() => setTimeout(invalidateAll, 1500)}>Télécharger une copie de la base</a></div>
+</section>
 
 <section class="card stack">
 	<h2>Agent d’impression</h2>

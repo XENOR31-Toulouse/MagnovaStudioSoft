@@ -1,4 +1,5 @@
 import { fail } from '@sveltejs/kit';
+import { lastDownload } from '#lib/server/backup.ts';
 import { getSettings, regenerateAgentToken, secret, setSetting } from '#lib/server/settings.ts';
 import { publicUrl } from '#lib/server/files.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -6,7 +7,8 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = ({ url }) => ({
 	settings: getSettings(),
 	agentToken: secret('agent_token'),
-	serverUrl: publicUrl(url)
+	serverUrl: publicUrl(url),
+	lastBackup: lastDownload()
 });
 
 export const actions: Actions = {
