@@ -101,6 +101,11 @@
 						.join(' · ')}
 				</a>
 			{/if}
+			{#if data.legalMissing && !path.startsWith('/pro/reglages')}
+				<a class="supply-alert" href="/pro/reglages#legal">
+					⚖ Informations légales à compléter ({data.legalMissing}) : elles s’affichent dans les mentions légales et les CGV.
+				</a>
+			{/if}
 			{#if data.backupDue && !path.startsWith('/pro/reglages')}
 				<a class="supply-alert" href="/pro/reglages#sauvegarde">
 					💾 Pense à télécharger une copie de la base : des commandes ne sont sauvées que sur le serveur.

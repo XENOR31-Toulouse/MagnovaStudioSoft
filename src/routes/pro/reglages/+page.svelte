@@ -33,6 +33,24 @@
 	<div><button class="primary">Enregistrer</button></div>
 </form>
 
+<form method="POST" action="?/legal" class="card stack" id="legal" use:enhance={() => ({ update }) => update({ reset: false })}>
+	<h2>Informations légales</h2>
+	<p class="muted" style="margin: 0">
+		Affichées dans les <a href="/mentions-legales" target="_blank">mentions légales</a>, les
+		<a href="/cgv" target="_blank">CGV</a> et la page <a href="/confidentialite" target="_blank">Confidentialité</a>,
+		obligatoires dès qu’on vend, a fortiori en ligne. Les champs marqués * sont requis.
+	</p>
+	<div class="legal-grid">
+		{#each data.legalFields as f (f.key)}
+			<label>
+				{f.label}{f.required ? ' *' : ''}
+				<input name={f.key} value={data.legal[f.key]} maxlength="300" placeholder={f.hint} />
+			</label>
+		{/each}
+	</div>
+	<div><button class="primary">Enregistrer</button></div>
+</form>
+
 <section class="card stack" id="sauvegarde">
 	<h2>Sauvegarde</h2>
 	<p class="muted" style="margin: 0">
@@ -68,6 +86,11 @@
 </section>
 
 <style>
+	.legal-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+		gap: 12px;
+	}
 	pre {
 		background: var(--bg);
 		padding: 12px;

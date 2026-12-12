@@ -526,7 +526,8 @@
 				{/if}
 				<p class="muted small" hidden={!!stand}>
 					{giftCents && !due ? `Rien à payer : c’est offert par ${event.offeredBy}.` : `${payText}, une fois ta commande validée.`} Tes photos servent uniquement à l’impression et sont supprimées
-					après l’événement. <a href="/confidentialite" target="_blank">Confidentialité</a>
+					après l’événement. En commandant, tu acceptes les <a href="/cgv" target="_blank">conditions de vente</a>.
+					<a href="/confidentialite" target="_blank">Confidentialité</a> · <a href="/mentions-legales" target="_blank">Mentions légales</a>
 				</p>
 				{#if busy}
 					<div class="progress" aria-live="polite"><div style="width: {Math.round(progress * 100)}%"></div></div>
