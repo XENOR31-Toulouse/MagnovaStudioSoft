@@ -13,11 +13,21 @@ if (!existsSync(configPath)) {
 	console.error(`Config introuvable : ${configPath}\nCopie config.example.json en config.json et remplis-le (Espace pro → Réglages).`);
 	process.exit(1);
 }
+let fromFile;
+try {
+	fromFile = JSON.parse(readFileSync(configPath, 'utf8'));
+} catch (e) {
+	console.error(
+		`Config illisible : ${configPath}\n${e.message}\n` +
+			'Astuce : dans un chemin Windows, double chaque barre : "C:\\\\Program Files\\\\SumatraPDF\\\\SumatraPDF.exe".'
+	);
+	process.exit(1);
+}
 const config = {
 	sumatra: 'C:\\Program Files\\SumatraPDF\\SumatraPDF.exe',
 	intervalMs: 3000,
 	dryRun: false,
-	...JSON.parse(readFileSync(configPath, 'utf8'))
+	...fromFile
 };
 const server = config.server.replace(/\/$/, '');
 const spool = path.join(here, 'spool');
