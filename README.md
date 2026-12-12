@@ -72,9 +72,8 @@ npm test                  # calcul des planches, prix, commandes → planches �
 npm run check             # types
 ```
 
-Au premier lancement, un format d'exemple est créé (magnet carré 50 × 50 mm, fond perdu 2 mm,
-1 = 3 €, 2 = 5 €). Ajoute tes autres formats dans Produits (rectangle 78 × 53, ronds 25 / 32 / 45 / 58,
-cœur 57 × 53) avec **le fond perdu demandé par chaque presse**.
+Au premier lancement, les 7 magnets de l'atelier sont créés (carré 50 × 50, rectangle 78 × 53, cœur 57 × 53,
+ronds 25 / 32 / 45 / 58). Vérifie dans Produits leurs prix et **le fond perdu demandé par chaque presse**.
 
 Les maquettes des propositions UX/UI sont dans `design/` (fichier FigCraft).
 
@@ -82,19 +81,52 @@ Pour tester sur un vrai téléphone, l'appareil photo exige HTTPS : utilise le d
 
 ## Déployer sur le VPS
 
-1. Faire pointer le sous-domaine (ex. `commande.magnova.fr`) vers l'IP du VPS.
-2. Sur le VPS (Ubuntu + Docker) :
+Le plus petit VPS OVH suffit (Ubuntu 24.04, 2 Go de mémoire ou plus).
+
+1. **DNS** : un enregistrement A du sous-domaine (ex. `commande.magnova.fr`) vers l'IPv4 du VPS. N'ajoute un AAAA
+   que vers l'IPv6 de ce même VPS : un AAAA qui pointe ailleurs fait échouer le certificat HTTPS.
+2. **Le serveur** (une fois, en root) :
 
    ```sh
-   git clone https://github.com/XENOR31-Toulouse/MagnovaStudioSoft.git magnova && cd magnova
-   cp .env.example .env    # remplir DOMAIN et ADMIN_PASSWORD
+   apt update && apt -y upgrade && apt -y install unattended-upgrades ufw git
+   curl -fsSL https://get.docker.com | sh
+   ufw allow OpenSSH && ufw allow 80/tcp && ufw allow 443 && ufw enable
+   ```
+
+   Connecte-toi par clé SSH, puis désactive la connexion par mot de passe (`PasswordAuthentication no` dans
+   `/etc/ssh/sshd_config`, puis `systemctl restart ssh`).
+3. **L'application** : le dépôt est privé, il faut donc une clé de déploiement (GitHub → Settings → Deploy keys,
+   lecture seule) ou un jeton d'accès pour le `git clone`.
+
+   ```sh
+   git clone git@github.com:XENOR31-Toulouse/MagnovaStudioSoft.git magnova && cd magnova
+   cp .env.example .env    # remplir DOMAIN, ADMIN_PASSWORD (long), et si besoin Stripe et SMTP
    docker compose up -d --build
    ```
 
-3. Mise à jour : `git pull && docker compose up -d --build`.
+4. **Dans l'espace pro** : Réglages › Informations légales (elles alimentent les mentions légales, les CGV et la
+   confidentialité ; un bandeau les réclame tant qu'il en manque), puis les prix et le fond perdu dans Produits.
+5. Mise à jour : `git pull && docker compose up -d --build`.
 
-Les données (base, photos, PDF, sauvegardes) sont dans le volume Docker `data`.
-Caddy obtient le certificat HTTPS tout seul.
+Les données (base, photos, PDF, sauvegardes) sont dans le volume Docker `data`. Caddy obtient le certificat HTTPS
+tout seul. Les journaux Docker sont plafonnés à 3 × 10 Mo par service.
+
+### Sauvegardes
+
+- **Sur le VPS** : une copie de la base par jour, les 7 dernières gardées (dans le volume `data`).
+- **Hors du VPS** : Réglages › Sauvegarde › « Télécharger une copie de la base », après chaque événement ; un
+  bandeau le rappelle quand des commandes ne sont sauvées que sur le serveur. Range le fichier ailleurs (PC, clé, cloud) :
+  il contient les prénoms et emails des clients.
+- En plus, l'option « Sauvegarde automatisée » du VPS dans l'espace client OVH garde des copies du disque entier.
+
+Restaurer une copie : la poser dans le dossier `magnova` du VPS, puis (en remplaçant le nom du fichier)
+
+```sh
+docker compose stop app
+docker compose run --rm --no-deps --user root -v "$PWD:/restore:ro" app sh -c \
+  'cp /restore/magnova-2026-12-20-19h30.db /data/magnova.db && rm -f /data/magnova.db-wal /data/magnova.db-shm && chown node:node /data/magnova.db'
+docker compose start app
+```
 
 ## Paiements (Stripe)
 
@@ -129,11 +161,26 @@ ou Brevo, Gmail…), `MAIL_FROM` (ex. `Magnova Studio <commande@magnova.fr>`, un
 5. Avant le premier événement : imprimer la page de calibration (Réglages) et vérifier au réglet
    que la règle mesure 100 mm.
 
+## Avant le premier événement
+
+Une fois en ligne, à faire avec le vrai matériel (rien de tout ça ne se vérifie sans lui) :
+
+- [ ] Informations légales remplies, médiateur de la consommation choisi (adhésion payante, obligatoire).
+- [ ] Les vraies dimensions des magnets et le fond perdu demandé par chaque presse, dans Produits.
+- [ ] Stripe avec les clés de test : un paiement en ligne (carte 4242 4242 4242 4242), le webhook reçu, une
+      annulation remboursée. Puis les clés live.
+- [ ] Emails : une commande avec ton adresse, le ticket reçu, puis « prête » ; vérifier qu'ils n'arrivent pas en spam.
+- [ ] De vrais iPhone et Android : photos HEIC, grosses photos, appareil photo, Safari et Chrome.
+- [ ] Agent sur le PC du stand en `"dryRun": true`, puis en vrai : page de calibration (100 mm au réglet),
+      une planche de chaque format, découpe à l'emporte-pièce, bandeau de texte sur un cœur.
+- [ ] Vérifier si la tablette du stand est en ARM (pilote Epson).
+- [ ] Répétition générale : 20 commandes depuis plusieurs téléphones, réseau lent, impression, découpe, encaissement,
+      bilan et export CSV, copie de la base téléchargée.
+- [ ] Plan B réseau : le serveur est en ligne, sans Internet au stand plus rien ne passe (seule la file de l'agent
+      tient). Un routeur 4G de secours, ou au minimum carnet et espèces.
+
 ## Reste à faire
 
-- Les vraies dimensions des magnets et le fond perdu demandé par la presse.
-- Vérifier si la tablette du stand est en ARM (pilote Epson).
-- Tester tôt sur de vrais iPhone et Android (mémoire Safari, HEIC), puis la répétition générale :
-  20 commandes depuis plusieurs téléphones, réseau lent, impression, découpe.
 - Empaqueter l'agent en `.exe` (pour l'instant il faut Node sur le PC du stand).
-- Phase 2 : modèles d'événement, export CSV, appli pro installable.
+- Phase 2 : modèles d'événement, appli pro installable.
+- Lancer les tests automatiquement sur chaque PR (aucune CI pour l'instant).
