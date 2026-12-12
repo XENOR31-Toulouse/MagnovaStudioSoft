@@ -174,20 +174,25 @@ const CAPTION = rgb(0x70 / 255, 0x3d / 255, 0x48 / 255); // bordeaux Magnova
 /**
  * Bandeau blanc en bas de la pièce avec le texte de l'événement (« Léa & Tom · 12.09.27 »).
  * Il descend jusque dans le fond perdu ; sur un rond ou un cœur, le texte reste dans la largeur utile.
+ * Le cœur se termine en pointe (moins de 50 % de large sous 80 % de la hauteur) : son texte remonte
+ * entre 63 et 74 % de la hauteur, où il reste plus de 59 % de large.
  */
 function captionBand(page: PDFPage, font: PDFFont, caption: string, c: SheetCell) {
 	const text = clean(font, caption);
 	const finishedW = c.w - 2 * c.bleed_mm;
 	const finishedH = c.h - 2 * c.bleed_mm;
-	const curved = c.shape === 'round' || c.shape === 'heart';
-	const band = finishedH * (curved ? 0.24 : 0.17);
+	const heart = c.shape === 'heart';
+	const curved = c.shape === 'round' || heart;
+	const band = finishedH * (heart ? 0.37 : curved ? 0.24 : 0.17);
 	const top = c.y + c.bleed_mm + finishedH - band; // haut du bandeau, en mm depuis le haut de la page
 	const bottom = c.y + c.h; // jusqu'au bas de la case, fond perdu compris
 	page.drawRectangle({ x: c.x * PT, y: (A4.h - bottom) * PT, width: c.w * PT, height: (bottom - top) * PT, color: rgb(1, 1, 1), opacity: 0.9 });
-	const maxW = finishedW * (curved ? 0.56 : 0.88) * PT;
-	const size = Math.min(band * PT * 0.5, maxW / Math.max(1, font.widthOfTextAtSize(text, 1)));
+	const maxW = finishedW * (heart ? 0.5 : curved ? 0.56 : 0.88) * PT;
+	const maxSize = heart ? finishedH * 0.11 * PT : band * PT * 0.5;
+	const size = Math.min(maxSize, maxW / Math.max(1, font.widthOfTextAtSize(text, 1)));
 	const w = font.widthOfTextAtSize(text, size);
-	const baseline = top + band * (curved ? 0.42 : 0.5) + (size / PT) * 0.35;
+	const center = heart ? c.y + c.bleed_mm + finishedH * 0.685 : top + band * (curved ? 0.42 : 0.5);
+	const baseline = center + (size / PT) * 0.35;
 	page.drawText(text, { x: (c.x + c.w / 2) * PT - w / 2, y: (A4.h - baseline) * PT, size, font, color: CAPTION });
 }
 

@@ -39,7 +39,7 @@
 				/>
 			{/if}
 			{#if caption}
-				<span class="caption" style="font-size: {Math.max(6, Math.min(h * 0.075, (w * (shape === 'round' || shape === 'heart' ? 0.56 : 0.88) * 1.9) / Math.max(1, caption.length)))}px">{caption}</span>
+				<span class="caption" style="font-size: {Math.max(2, Math.min(h * 0.075, (w * (shape === 'heart' ? 0.5 : shape === 'round' ? 0.56 : 0.88) * 1.9) / Math.max(1, caption.length)))}px">{caption}</span>
 			{/if}
 		</span>
 	</span>
@@ -90,10 +90,14 @@
 		white-space: nowrap;
 		overflow: hidden;
 	}
-	.round .caption,
-	.heart .caption {
+	.round .caption {
 		height: 24%;
 		padding-bottom: 6%;
+	}
+	/* Le cœur finit en pointe : le texte remonte là où il reste assez de largeur (comme sur la planche). */
+	.heart .caption {
+		height: 37%;
+		padding-bottom: 23%;
 	}
 	.round .edge,
 	.round .photo {
