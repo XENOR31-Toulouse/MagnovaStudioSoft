@@ -506,7 +506,11 @@ export async function tick(now = Date.now()) {
 	);
 	for (const e of old) {
 		await rm(eventDir(e.id), { recursive: true, force: true });
-		run('UPDATE events SET purged_at = ? WHERE id = ?', now, e.id);
+		// L'email et l'identifiant d'appareil partent avec les photos ; prénom et montants restent (comptabilité).
+		tx(() => {
+			run('UPDATE orders SET email = NULL, guest = NULL, mail_ready = NULL WHERE event_id = ?', e.id);
+			run('UPDATE events SET purged_at = ? WHERE id = ?', now, e.id);
+		});
 	}
 
 	await purgeDrops(now);

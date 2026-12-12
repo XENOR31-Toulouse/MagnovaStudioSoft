@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -32,6 +33,42 @@
 	<div><button class="primary">Enregistrer</button></div>
 </form>
 
+<form method="POST" action="?/legal" class="card stack" id="legal" use:enhance={() => ({ update }) => update({ reset: false })}>
+	<h2>Informations légales</h2>
+	<p class="muted" style="margin: 0">
+		Affichées dans les <a href="/mentions-legales" target="_blank">mentions légales</a>, les
+		<a href="/cgv" target="_blank">CGV</a> et la page <a href="/confidentialite" target="_blank">Confidentialité</a>,
+		obligatoires dès qu’on vend, a fortiori en ligne. Les champs marqués * sont requis.
+	</p>
+	<div class="legal-grid">
+		{#each data.legalFields as f (f.key)}
+			<label>
+				{f.label}{f.required ? ' *' : ''}
+				<input name={f.key} value={data.legal[f.key]} maxlength="300" placeholder={f.hint} />
+			</label>
+		{/each}
+	</div>
+	<div><button class="primary">Enregistrer</button></div>
+</form>
+
+<section class="card stack" id="sauvegarde">
+	<h2>Sauvegarde</h2>
+	<p class="muted" style="margin: 0">
+		Le serveur garde une copie de la base chaque jour, mais sur lui-même : s’il est perdu, elles partent avec.
+		Télécharge une copie après chaque événement et range-la ailleurs (PC, clé USB, cloud). Elle contient les commandes,
+		les prénoms et emails des clients, les réglages et les fournitures (pas les photos, qui sont temporaires).
+	</p>
+	<p style="margin: 0">
+		{#if data.lastBackup}
+			Dernière copie téléchargée le
+			{new Date(data.lastBackup).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' })}.
+		{:else}
+			<strong>Aucune copie téléchargée pour l’instant.</strong>
+		{/if}
+	</p>
+	<div><a class="btn primary" href="/pro/sauvegarde.db" download onclick={() => setTimeout(invalidateAll, 1500)}>Télécharger une copie de la base</a></div>
+</section>
+
 <section class="card stack">
 	<h2>Agent d’impression</h2>
 	<p class="muted" style="margin: 0">
@@ -49,6 +86,11 @@
 </section>
 
 <style>
+	.legal-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+		gap: 12px;
+	}
 	pre {
 		background: var(--bg);
 		padding: 12px;

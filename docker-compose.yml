@@ -1,9 +1,17 @@
 # Sur le VPS : copier .env.example en .env, remplir DOMAIN et ADMIN_PASSWORD, puis
 #   docker compose up -d --build
+# Journaux limités (3 × 10 Mo par service) : sinon ils finissent par remplir le disque du VPS.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
 services:
   app:
     build: .
     restart: unless-stopped
+    logging: *logging
     environment:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD manquant dans .env}
       # Paiement en ligne (facultatif) : vides = désactivé.
@@ -25,6 +33,7 @@ services:
   caddy:
     image: caddy:2.10-alpine
     restart: unless-stopped
+    logging: *logging
     depends_on: [app]
     ports:
       - "80:80"
